@@ -38,11 +38,19 @@ Open **Workspace settings → Downloads** to choose a download folder and toggle
 
 Click **↓** beside the address bar for download progress, bytes received, and completed/interrupted results for this app session. Active downloads also show a percentage in the toolbar when the file size is known.
 
+Open **Workspace settings → Conditional download management** and enable **Use filename rules**. Click **+ Add rule**, enter text to find in the default filename and choose a folder, then **Save rule**. Use **↑ / ↓** to change priority; Edit and Delete are available on each rule.
+
+Matching is a case-insensitive literal substring search. The first matching rule saves automatically to its folder, creating the folder if needed and numbering duplicate filenames. When conditional management is enabled, an unmatched filename **always opens Save As**, regardless of the global automatic-save preference. Disabling conditional management restores the ordinary download-folder/ask-before-saving preferences. Rules and their order persist for the workspace.
+
+Download completion/interruption notifications now use a native view above the website, with dismiss and **View downloads** actions. Opening a workspace dialog or locking the app hides the notification. [Rule controls](docs/download-rules.png) · [Notification over a website](docs/download-notification.png).
+
 ### Synchronizing profile tabs
 
 1. Open the same page in each profile you want to control. The site origin and path must match; query strings can differ.
 2. Select the source tab, click **Synchronize tabs** in the left pane, select target tabs, and click **Start sync**.
 3. Hover, click, type, use supported special keys, or scroll in the source. Click **Stop sync** at the top to end mirroring.
+
+Sync installs its matching helper once per document, avoids redundant hover work, and queues native mouse press/release together to reduce click delay. In a local four-profile repeated-click fixture, the median decreased from 30 ms in 0.3.0 to 11 ms in 0.4.0; real sites vary.
 
 Only selected matching tabs receive actions. Typing supports Unicode, ordinary text fields, and matching contenteditable controls. During sync, links that open another tab do so in the background in each selected profile. Switching the source profile or tab, locking, sleeping, or closing tabs stops sync. Opening a workspace dialog pauses mirroring, and restarting the app leaves sync off.
 
@@ -66,7 +74,7 @@ Keyboard shortcuts work when workspace controls have focus: Ctrl+T new tab, Ctrl
 
 ## Updating
 
-Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.3.0 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
+Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.4.0 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
 
 ## Build and verify
 
@@ -81,4 +89,6 @@ The executable is `target\release\accountdeck.exe`. The C runtime is linked stat
 
 A real WebView2 persistence test is provided in `qa/check_persistence.py`. It runs a local fixture, starts separate seed and verify processes, and checks profile isolation and encrypted cookie recovery without logging into third-party services. See `qa/VALIDATION.md` for the recorded validation results.
 
-This is an independent implementation. Original vendor packages, recovered vendor sources, reverse-engineering evidence, browser profiles, credentials, and local test workspaces are excluded from this repository. Full equivalence with the reference application and compatibility with every social service have not been established.
+This is an independent implementation. Original vendor packages, recovered vendor sources, reverse-engineering evidence, browser profiles, credentials, and local test workspaces are excluded from this repository. A repeated-PDF-download failure remains under investigation; see [known issues](qa/KNOWN_ISSUES.md).
+
+Full equivalence with the reference application and compatibility with every social service have not been established.

@@ -2,6 +2,7 @@
 mod browser;
 mod download;
 mod model;
+mod notification;
 mod session;
 mod snapshot_queue;
 mod sync;
@@ -43,6 +44,7 @@ enum AppEvent {
         epoch: u64,
         result: Result<(), String>,
     },
+    Notification(String),
     CloseTab(String),
     DownloadProgress {
         id: String,
@@ -54,10 +56,6 @@ enum AppEvent {
         id: String,
         args: ICoreWebView2DownloadStartingEventArgs,
         deferral: ICoreWebView2Deferral,
-    },
-    DownloadFinished {
-        path: Option<PathBuf>,
-        success: bool,
     },
     Warning(String),
     Command(String),
@@ -80,6 +78,7 @@ enum AppEvent {
 struct App {
     browsers: HashMap<String, browser::Browser>,
     shell: WebView,
+    notification: notification::Notification,
     window: Window,
     settings: Settings,
     directory: PathBuf,
@@ -173,7 +172,7 @@ impl App {
             })
             .unwrap_or_default();
         let candidates=self.browsers.iter().flat_map(|(id,b)|b.tabs.iter().map(move|t|json!({"id":t.id,"profile":id,"name":self.settings.accounts.iter().find(|a|&a.id==id).map(|a|&a.name),"title":t.title,"url":t.url}))).collect::<Vec<_>>();
-        let state = json!({"accounts":self.settings.accounts,"active":self.settings.active,"theme":self.settings.theme,"locked":self.locked,"has_password":self.settings.password_hash.is_some(),"version":env!("CARGO_PKG_VERSION"),"data_path":self.directory,"loaded":self.browsers.keys().collect::<Vec<_>>(),"current_url":tab.map(|t|&t.url),"current_title":tab.map(|t|&t.title),"tabs":tabs,"active_tab":browser.map(|b|&b.active_tab),"sync":self.sync_selection,"sync_candidates":candidates,"sync_ready":self.sync_ready,"sync_feedback":self.sync_feedback,"sidebar_collapsed":self.settings.sidebar_collapsed,"top_compact":self.settings.top_compact,"custom_services":self.settings.custom_services,"download_items":self.download_items,"downloads":{"directory":self.settings.downloads.directory.clone().unwrap_or_else(download::default_directory),"ask_where_to_save":self.settings.downloads.ask_where_to_save}});
+        let state = json!({"accounts":self.settings.accounts,"active":self.settings.active,"theme":self.settings.theme,"locked":self.locked,"has_password":self.settings.password_hash.is_some(),"version":env!("CARGO_PKG_VERSION"),"data_path":self.directory,"loaded":self.browsers.keys().collect::<Vec<_>>(),"current_url":tab.map(|t|&t.url),"current_title":tab.map(|t|&t.title),"tabs":tabs,"active_tab":browser.map(|b|&b.active_tab),"sync":self.sync_selection,"sync_candidates":candidates,"sync_ready":self.sync_ready,"sync_feedback":self.sync_feedback,"sidebar_collapsed":self.settings.sidebar_collapsed,"top_compact":self.settings.top_compact,"custom_services":self.settings.custom_services,"download_items":self.download_items,"downloads":{"directory":self.settings.downloads.directory.clone().unwrap_or_else(download::default_directory),"ask_where_to_save":self.settings.downloads.ask_where_to_save,"conditional_enabled":self.settings.downloads.conditional_enabled,"rules":self.settings.downloads.rules}});
         let _ = self
             .shell
             .evaluate_script(&format!("window.receiveState({state})"));
@@ -352,10 +351,13 @@ impl App {
                 args.ResultFilePath(&mut suggested)
                     .map_err(|e| e.to_string())?;
             }
-            let name = download::filename(&webview2_com::take_pwstr(suggested));
+            let original = webview2_com::take_pwstr(suggested);
+            let original = original.rsplit(['/', '\\']).next().unwrap_or("download");
+            let name = download::filename(original);
             self.download_items.push(download::Record {
                 id: id.clone(),
                 name: name.clone(),
+                path: None,
                 received: 0,
                 total: None,
                 status: "waiting".into(),
@@ -367,7 +369,14 @@ impl App {
                 .directory
                 .clone()
                 .unwrap_or_else(download::default_directory);
-            let path = if self.settings.downloads.ask_where_to_save {
+            let matched = self
+                .settings
+                .downloads
+                .destination(original)
+                .map(std::path::Path::to_path_buf);
+            let path = if let Some(folder) = matched {
+                Some(download::reserve(&folder, &name)?)
+            } else if self.settings.downloads.needs_prompt(original) {
                 rfd::FileDialog::new()
                     .set_directory(&directory)
                     .set_file_name(&name)
@@ -383,6 +392,7 @@ impl App {
                             .unwrap_or_default()
                             .to_string_lossy()
                             .into();
+                        item.path = Some(path.clone());
                         item.status = "downloading".into();
                     }
                     args.SetResultFilePath(&HSTRING::from(path.as_os_str()))
@@ -409,6 +419,16 @@ impl App {
             deferral.Complete().map_err(|e| e.to_string())?;
         }
         self.download_dirty = true;
+        if let Err(error) = &result {
+            if !self.locked {
+                self.notification.show(
+                    &self.window,
+                    &format!("Download failed: {error}"),
+                    false,
+                    &self.settings.theme,
+                );
+            }
+        }
         result
     }
     fn activate(&mut self, id: &str) -> Result<(), String> {
@@ -799,6 +819,65 @@ impl App {
                     self.settings.downloads.directory = Some(path);
                 }
             }
+            "download_rule_choose" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_directory(download::default_directory())
+                    .pick_folder()
+                {
+                    let value = serde_json::to_string(&path).unwrap();
+                    let _ = self
+                        .shell
+                        .evaluate_script(&format!("window.setRuleFolder?.({value})"));
+                }
+            }
+            "download_conditional" => {
+                self.settings.downloads.conditional_enabled =
+                    v["enabled"].as_bool().unwrap_or(false)
+            }
+            "download_rule_save" => {
+                let id = if s("id").is_empty() {
+                    uuid::Uuid::new_v4().to_string()
+                } else {
+                    s("id").into()
+                };
+                let mut rule = model::DownloadRule {
+                    id,
+                    value: s("value").into(),
+                    directory: PathBuf::from(s("directory")),
+                };
+                rule.validate()?;
+                if s("id").is_empty() {
+                    if self.settings.downloads.rules.len() >= 256 {
+                        return Err("Too many download rules.".into());
+                    }
+                    self.settings.downloads.rules.push(rule);
+                } else {
+                    let item = self
+                        .settings
+                        .downloads
+                        .rules
+                        .iter_mut()
+                        .find(|r| r.id == s("id"))
+                        .ok_or("Download rule was not found.")?;
+                    *item = rule;
+                }
+            }
+            "download_rule_delete" => self.settings.downloads.rules.retain(|r| r.id != s("id")),
+            "download_rule_move" => {
+                let i = self
+                    .settings
+                    .downloads
+                    .rules
+                    .iter()
+                    .position(|r| r.id == s("id"))
+                    .ok_or("Download rule was not found.")?;
+                let j = if s("direction") == "up" {
+                    i.saturating_sub(1)
+                } else {
+                    (i + 1).min(self.settings.downloads.rules.len() - 1)
+                };
+                self.settings.downloads.rules.swap(i, j);
+            }
             "download_settings" => {
                 let path = PathBuf::from(s("directory"));
                 if !path.as_os_str().is_empty() && !path.is_absolute() {
@@ -1146,10 +1225,12 @@ fn run() -> Result<(), String> {
         })
         .build(&window)
         .map_err(|e| format!("Cannot start WebView2: {e}"))?;
+    let notification = notification::Notification::new(&window, &shell, proxy.clone())?;
     let locked = settings.password_hash.is_some();
     let mut app = App {
         browsers: HashMap::new(),
         shell,
+        notification,
         window,
         settings,
         directory,
@@ -1225,10 +1306,17 @@ fn run() -> Result<(), String> {
             Event::UserEvent(AppEvent::CloseTab(id))=>{if let Err(e)=app.close_tab(&id){app.error(&e);}},
             Event::UserEvent(AppEvent::Download{id,args,deferral})=>{if let Err(e)=app.download(id,args,deferral){app.error(&e);}},
             Event::UserEvent(AppEvent::DownloadProgress{id,received,total,status})=>{
-                if let Some(item)=app.download_items.iter_mut().find(|i|i.id==id){item.received=received;item.total=total;if !matches!(item.status.as_str(),"canceled"|"failed"){item.status=status;}}
+                if let Some(item)=app.download_items.iter_mut().find(|i|i.id==id){
+                    let finished=matches!(status.as_str(),"complete"|"interrupted") && item.status!=status && !matches!(item.status.as_str(),"complete"|"interrupted"|"canceled"|"failed");
+                    item.received=received;item.total=total;if !matches!(item.status.as_str(),"canceled"|"failed"){item.status=status;}
+                    if finished&&!app.locked{let success=item.status=="complete";let message=if success{format!("{}\n{}",item.name,item.path.as_ref().and_then(|p|p.parent()).map(|p|p.display().to_string()).unwrap_or_default())}else{format!("Download interrupted: {}",item.name)};app.notification.show(&app.window,&message,success,&app.settings.theme);}
+                }
                 app.download_dirty=true;
             },
-            Event::UserEvent(AppEvent::DownloadFinished{path,success})=>{let message=if success{format!("Download saved: {}",path.map(|p|p.display().to_string()).unwrap_or_default())}else{"Download canceled or interrupted.".into()};let _=app.shell.evaluate_script(&format!("window.showNotice?.({})",serde_json::to_string(&message).unwrap()));},
+            Event::UserEvent(AppEvent::Notification(action))=>{
+                app.notification.hide();
+                if action=="downloads" && !app.locked {app.overlay=true;app.sync_epoch.fetch_add(1,Ordering::Relaxed);app.visibility();app.refresh_sync();let _=app.shell.evaluate_script("downloadsModal()");}
+            },
             Event::UserEvent(AppEvent::SnapshotDone { id, result }) => {
                 app.finish_snapshot(id,result);
             }
@@ -1244,6 +1332,7 @@ fn run() -> Result<(), String> {
             }
             _ => {}
         }
+        app.notification.tick(&app.window,app.locked||app.overlay);
         if (app.download_dirty||app.sync_dirty)&&app.last_download_ui.elapsed()>=Duration::from_millis(150){
             app.send_state();app.download_dirty=false;app.sync_dirty=false;app.last_download_ui=Instant::now();
         }

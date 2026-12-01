@@ -20,7 +20,7 @@ async function mouse(c,selector,click=false){const p=await c.eval(`(()=>{const r
 async function launch(){const env={...process.env,ACCOUNTDECK_QA_CDP_BASE:String(base)};delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;child=spawn(path.join(root,'target/release/accountdeck.exe'),['--data-dir',workspace],{windowsHide:true,env,stdio:'ignore'});return connect(base,t=>t.title==='AccountDeck');}
 const checks=[];
 try{
- let shell=await launch();await wait(shell,'state.version==="0.3.0"');
+ let shell=await launch();await wait(shell,'state.version==="0.4.0"');
  const ids=[];for(const name of ['Source','Target','Excluded']){await shell.eval(`send({op:'add',name:${JSON.stringify(name)},url:${JSON.stringify(origin+'/fixture?profile='+name)},group:'QA',color:'#347d73'})`);await wait(shell,'state.accounts.length==='+ (ids.length+1));ids.push(await shell.eval('state.active'));}
  const pages=[];observed=pages;for(const id of ids){const c=await connect(port(id),t=>t.url.startsWith(origin+'/fixture'));await wait(c,'typeof identity==="string"');pages.push(c);}
  assert.notEqual(await pages[0].eval('identity'),await pages[1].eval('identity'));
@@ -32,7 +32,7 @@ try{
  await shell.eval('document.getElementById("sidebarToggle").click()');await wait(shell,'state.sidebar_collapsed===true');assert.equal(await shell.eval('Math.round(document.querySelector(".sidebar").getBoundingClientRect().width)'),72);checks.push('sidebar-collapse-resizes-controls');
  await shell.eval(`send({op:'download_settings',directory:${JSON.stringify(folder)},ask:false})`);await wait(shell,'state.downloads.ask_where_to_save===false');
  for(let i=0;i<2;i++){await mouse(pages[0],'#download',true);for(let n=0;n<120;n++){try{if((await readdir(folder)).length>=i+1)break;}catch{}await delay(100);}}
- let files=[];let downloaded=false;for(let i=0;i<120;i++){files=await readdir(folder);if(files.length===2&&(await Promise.all(files.map(f=>readFile(path.join(folder,f),'utf8')))).every(t=>t==='accountdeck-download-check')){downloaded=true;break;}await delay(100);}assert(downloaded,'Downloads did not complete with expected bytes');checks.push('custom-download-folder-and-collision-safe-auto-save');
+ let files=[];let downloaded=false;for(let i=0;i<120;i++){files=await readdir(folder);try{if(files.length===2&&(await Promise.all(files.map(f=>readFile(path.join(folder,f),'utf8')))).every(t=>t==='accountdeck-download-check')){downloaded=true;break;}}catch(e){if(!['EBUSY','EACCES'].includes(e.code))throw e}await delay(100);}assert(downloaded,'Downloads did not complete with expected bytes');checks.push('custom-download-folder-and-collision-safe-auto-save');
  await shell.eval('document.getElementById("settings").click()');await wait(shell,'modalKind==="settings"');assert.equal(await shell.eval('document.getElementById("downloadAsk").disabled'),false);await shell.eval('document.getElementById("downloadAsk").click()');await wait(shell,'state.downloads.ask_where_to_save===true');await shell.eval('closeModal()');checks.push('app-owned-save-prompt-toggle');
  const targetTab=await shell.eval(`state.sync_candidates.find(t=>t.profile===${JSON.stringify(ids[1])}).id`);
  await shell.eval(`send({op:'sync_start',targets:[${JSON.stringify(targetTab)}]})`);await wait(shell,'!!state.sync.source');await wait(pages[0],'window.__accountdeckSync?.active===true');await delay(80);

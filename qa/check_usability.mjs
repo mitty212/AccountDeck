@@ -22,7 +22,7 @@ async function launch(){const env={...process.env,ACCOUNTDECK_QA_CDP_BASE:String
 const checks=[];
 async function shot(shell,name){const r=await shell.call('Page.captureScreenshot',{format:'png'});await writeFile(path.join(output,name+'.png'),Buffer.from(r.data,'base64'));}
 try{
- let shell=await launch();await wait(shell,'state.version==="0.3.0"');
+ let shell=await launch();await wait(shell,'state.version==="0.4.0"');
  // Create a reusable service from the actual plus-button UI.
  await shell.eval('accountModal();document.getElementById("addService").click()');await wait(shell,'!document.getElementById("serviceEditor").classList.contains("hidden")');
  await shell.eval(`document.getElementById('serviceName').value='Local Chat';document.getElementById('serviceHomeUrl').value=${JSON.stringify(origin+'/fixture')};[...document.querySelectorAll('#serviceEditor button')].find(b=>b.textContent==='Save service').click()`);

@@ -18,7 +18,7 @@ async function mouse(c,selector,click=false){const p=await c.eval(`(()=>{const r
 async function launch(){const env={...process.env,ACCOUNTDECK_QA_CDP_BASE:String(base)};delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;child=spawn(path.join(root,'target/release/accountdeck.exe'),['--data-dir',workspace],{windowsHide:true,env,stdio:'ignore'});return connect(base,t=>t.title==='AccountDeck');}
 const checks=[];
 try {
- const shell=await launch();await wait(shell,'state.version==="0.3.0"');const ids=[];
+ const shell=await launch();await wait(shell,'state.version==="0.4.0"');const ids=[];
  for(const name of ['Source','Target']){await shell.eval(`send({op:'add',name:'Facebook QA ${name}',url:'https://www.facebook.com/',group:'QA'})`);await wait(shell,'state.accounts.length==='+ (ids.length+1));ids.push(await shell.eval('state.active'));}
  const pages=[];observed=pages;for(const id of ids){const c=await connect(port(id),t=>t.url.includes('facebook.com'));pages.push(c);}
  for(const c of pages)await wait(c,'document.readyState==="complete"&&document.querySelector("input[name=email]")!==null&&document.querySelector("input[name=pass]")!==null');await delay(1500);

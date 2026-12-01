@@ -8,6 +8,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
     rc::Rc,
+    time::{Duration, Instant},
 };
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2,
@@ -138,7 +139,12 @@ pub fn valid(action: &Action) -> bool {
     }
 }
 pub fn capture_script(token: &str) -> String {
-    include_str!("sync_capture.js").replace("__TOKEN__", &serde_json::to_string(token).unwrap())
+    format!(
+        "{}\nif(window===top)Object.defineProperty(window,'__accountdeckResolve',{{value:{}}});",
+        include_str!("sync_capture.js")
+            .replace("__TOKEN__", &serde_json::to_string(token).unwrap()),
+        include_str!("sync_resolve.js")
+    )
 }
 pub fn configure(view: &WebView, source: bool, passwords: bool) {
     let _ = view.evaluate_script(&format!(
@@ -157,6 +163,7 @@ struct Pending {
 pub struct Queue {
     pending: Rc<RefCell<VecDeque<Pending>>>,
     busy: Rc<Cell<bool>>,
+    pointer: Rc<Cell<Option<(f64, f64, Instant)>>>,
 }
 fn pump(core: ICoreWebView2, queue: Queue, epoch: Arc<AtomicU64>) {
     if queue.busy.get() {
@@ -189,6 +196,7 @@ fn pump(core: ICoreWebView2, queue: Queue, epoch: Arc<AtomicU64>) {
             p.page,
             p.passwords,
             false,
+            queue.pointer.clone(),
         );
         return;
     }
@@ -208,6 +216,15 @@ pub fn replay(
     }
     {
         let mut pending = queue.pending.borrow_mut();
+        // A queued hover on this same control is redundant: the click prepares its own hover.
+        if let Action::Click { target, .. } = &action {
+            if pending.back().is_some_and(|p| {
+                matches!(&p.action,Action::Move{target:t,..} if t.selector==target.selector)
+                    && p.generation == expected
+            }) {
+                pending.pop_back();
+            }
+        }
         let coalesce = pending.back().is_some_and(|p| {
             p.generation == expected
                 && match (&p.action, &action) {
@@ -326,6 +343,7 @@ fn execute(
     page: String,
     passwords: bool,
     hovered: bool,
+    pointer: Rc<Cell<Option<(f64, f64, Instant)>>>,
 ) {
     if epoch.load(Ordering::Relaxed) != expected {
         done(Err("Sync session stopped.".into()));
@@ -336,8 +354,7 @@ fn execute(
         return;
     };
     let expression = format!(
-        "{}({},{},{})",
-        include_str!("sync_resolve.js"),
+        "window.__accountdeckResolve({},{},{})",
         serde_json::to_string(&action).unwrap(),
         serde_json::to_string(&key).unwrap(),
         passwords
@@ -372,8 +389,17 @@ fn execute(
                 done(Ok(()));
                 return;
             }
+            let point = p["x"].as_f64().zip(p["y"].as_f64());
+            let warm = p["hovered"] == true
+                && point.is_some_and(|(x, y)| {
+                    pointer.get().is_some_and(|(px, py, t)| {
+                        t.elapsed() < Duration::from_millis(500)
+                            && (px - x).abs() < 1.
+                            && (py - y).abs() < 1.
+                    })
+                });
             if let Action::Click { modifiers, .. } = &action {
-                if !hovered {
+                if !hovered && !warm {
                     let end = done.clone();
                     let again = next.clone();
                     let modifiers = *modifiers;
@@ -382,15 +408,74 @@ fn execute(
                         "Input.dispatchMouseEvent",
                         json!({"type":"mouseMoved","x":p["x"],"y":p["y"],"buttons":0,"modifiers":modifiers}),
                         move |r| match r {
-                            Ok(_) => {
-                                execute(again, action, epoch, expected, end, page, passwords, true)
-                            }
+                            Ok(_) => execute(
+                                again, action, epoch, expected, end, page, passwords, true, pointer,
+                            ),
                             Err(e) => end(Err(e)),
                         },
                     );
                     return;
                 }
             }
+            // Chromium preserves protocol submission order. Queue press and release together so
+            // a frame acknowledgement for the press does not add a second round trip to every click.
+            if let Action::Click {
+                modifiers, count, ..
+            } = action
+            {
+                if epoch.load(Ordering::Relaxed) != expected || !matches_page(&next, &key) {
+                    done(Err(
+                        "Target page changed before this action finished.".into()
+                    ));
+                    return;
+                }
+                let remaining = Rc::new(Cell::new(2));
+                let error = Rc::new(RefCell::new(None::<String>));
+                for (kind, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
+                    let (left, failed, end, cursor) = (
+                        remaining.clone(),
+                        error.clone(),
+                        done.clone(),
+                        pointer.clone(),
+                    );
+                    cdp(
+                        next.clone(),
+                        "Input.dispatchMouseEvent",
+                        json!({"type":kind,"x":p["x"],"y":p["y"],"button":"left","buttons":buttons,"clickCount":count.clamp(1,2),"modifiers":modifiers}),
+                        move |r| {
+                            if let Err(e) = r {
+                                *failed.borrow_mut() = Some(e);
+                            }
+                            left.set(left.get() - 1);
+                            if left.get() == 0 {
+                                if let Some(e) = failed.borrow_mut().take() {
+                                    end(Err(e));
+                                } else {
+                                    if let Some((x, y)) = point {
+                                        cursor.set(Some((x, y, Instant::now())));
+                                    }
+                                    end(Ok(()));
+                                }
+                            }
+                        },
+                    );
+                }
+                return;
+            }
+            let done = if matches!(action, Action::Move { .. }) {
+                let end = done.clone();
+                let wrapped: Done = Rc::new(move |result| {
+                    if result.is_ok() {
+                        if let Some((x, y)) = point {
+                            pointer.set(Some((x, y, Instant::now())));
+                        }
+                    }
+                    end(result)
+                });
+                wrapped
+            } else {
+                done
+            };
             let mut steps = Vec::<(String, Value)>::new();
             match action {
             Action::Move{modifiers,..}=>steps.push(("Input.dispatchMouseEvent".into(),json!({"type":"mouseMoved","x":p["x"],"y":p["y"],"buttons":0,"modifiers":modifiers}))),

@@ -6,6 +6,7 @@ use std::{
 pub struct Record {
     pub id: String,
     pub name: String,
+    pub path: Option<PathBuf>,
     pub received: u64,
     pub total: Option<u64>,
     pub status: String,

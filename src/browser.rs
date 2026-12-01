@@ -175,12 +175,6 @@ fn build_tab(
                 title: Some(title),
             });
         })
-        .with_download_completed_handler({
-            let p = proxy.clone();
-            move |_, path, success| {
-                let _ = p.send_event(AppEvent::DownloadFinished { path, success });
-            }
-        })
         .build_as_child(window)
         .map_err(|e| e.to_string())?;
     install_hooks(

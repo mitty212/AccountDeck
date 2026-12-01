@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.0 — 2 December 2026
+
+- Moved download notifications into a native child view above website views, with dismissal, an eight-second timeout, and a View downloads action. Download paths are visible in the progress panel.
+- Added conditional download management with saved filename-text/folder rules, editing, deletion, and adjustable priority. Matching is case-insensitive and the first match wins. Unmatched files always open Save As while rules are enabled.
+- Unified download completion and progress handling through native operation events.
+- Reduced sync protocol work by installing the resolver once per document, reusing validated hover positions, dropping redundant queued hovers for the same clicked control, and submitting mouse press/release together.
+- Retained profile IDs/storage and previous download preferences. Old workspaces start with conditional management off.
+- Documented an unresolved repeated-PDF-download failure also reproduced with version 0.3.0.
+
 ## 0.3.0 — 28 November 2026
 
 - Added profile icon abbreviations of up to three displayed characters and drag/drop profile ordering, with persistent IDs and login storage.

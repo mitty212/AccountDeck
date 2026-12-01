@@ -155,7 +155,37 @@ impl ServicePreset {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DownloadRule {
+    pub id: String,
+    pub value: String,
+    pub directory: PathBuf,
+}
+impl DownloadRule {
+    pub fn validate(&mut self) -> Result<(), String> {
+        self.id = Uuid::parse_str(&self.id)
+            .map_err(|_| "Invalid download rule ID.")?
+            .hyphenated()
+            .to_string();
+        self.value = self.value.trim().to_string();
+        if self.value.is_empty()
+            || self.value.chars().count() > 256
+            || self.value.chars().any(char::is_control)
+        {
+            return Err("Rule text must contain 1–256 characters.".into());
+        }
+        if !self.directory.is_absolute() {
+            return Err("Choose an absolute folder for this rule.".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DownloadSettings {
+    #[serde(default)]
+    pub conditional_enabled: bool,
+    #[serde(default)]
+    pub rules: Vec<DownloadRule>,
     #[serde(default)]
     pub directory: Option<PathBuf>,
     #[serde(default = "default_true")]
@@ -166,6 +196,29 @@ impl Default for DownloadSettings {
         Self {
             directory: None,
             ask_where_to_save: true,
+            conditional_enabled: false,
+            rules: Vec::new(),
+        }
+    }
+}
+
+impl DownloadSettings {
+    /// First matching rule wins. Match the original suggested basename, before collision numbering.
+    pub fn destination(&self, name: &str) -> Option<&std::path::Path> {
+        if !self.conditional_enabled {
+            return None;
+        }
+        let name = name.to_lowercase();
+        self.rules
+            .iter()
+            .find(|r| name.contains(&r.value.to_lowercase()))
+            .map(|r| r.directory.as_path())
+    }
+    pub fn needs_prompt(&self, name: &str) -> bool {
+        if self.conditional_enabled {
+            self.destination(name).is_none()
+        } else {
+            self.ask_where_to_save
         }
     }
 }
@@ -274,6 +327,16 @@ impl Settings {
             .is_some_and(|p| !p.is_absolute())
         {
             return Err("Download folder must be an absolute path.".into());
+        }
+        if self.downloads.rules.len() > 256 {
+            return Err("Too many download rules.".into());
+        }
+        let mut rules = HashSet::new();
+        for rule in &mut self.downloads.rules {
+            rule.validate()?;
+            if !rules.insert(rule.id.clone()) {
+                return Err("Duplicate download rule ID.".into());
+            }
         }
         self.open_tabs.retain(|id, _| ids.contains(id));
         self.active_tabs.retain(|id, _| ids.contains(id));
@@ -529,6 +592,68 @@ mod tests {
         assert!(result.sidebar_collapsed);
         assert!(!result.downloads.ask_where_to_save);
     }
+    #[test]
+    fn download_rules_use_first_case_insensitive_match_and_unmatched_always_prompts() {
+        let a = std::env::temp_dir().join("invoices");
+        let b = std::env::temp_dir().join("pdfs");
+        let mut d = DownloadSettings {
+            conditional_enabled: true,
+            ask_where_to_save: false,
+            rules: vec![
+                DownloadRule {
+                    id: Uuid::new_v4().to_string(),
+                    value: "INVOICE".into(),
+                    directory: a.clone(),
+                },
+                DownloadRule {
+                    id: Uuid::new_v4().to_string(),
+                    value: ".pdf".into(),
+                    directory: b.clone(),
+                },
+            ],
+            ..DownloadSettings::default()
+        };
+        assert_eq!(d.destination("invoice-March.PDF"), Some(a.as_path()));
+        assert!(!d.needs_prompt("invoice-March.PDF"));
+        d.rules.swap(0, 1);
+        assert_eq!(d.destination("invoice-March.PDF"), Some(b.as_path()));
+        assert!(d.needs_prompt("photo.png"));
+        d.rules.clear();
+        assert!(d.needs_prompt("any-file"));
+        d.conditional_enabled = false;
+        assert!(!d.needs_prompt("photo.png"));
+    }
+    #[test]
+    fn download_rules_validate_and_roundtrip_without_changing_legacy_preferences() {
+        let old: DownloadSettings = serde_json::from_str(r#"{"ask_where_to_save":false}"#).unwrap();
+        assert!(!old.conditional_enabled);
+        assert!(old.rules.is_empty());
+        assert!(!old.needs_prompt("a"));
+        let mut r = DownloadRule {
+            id: Uuid::new_v4().to_string(),
+            value: "   ".into(),
+            directory: std::env::temp_dir(),
+        };
+        assert!(r.validate().is_err());
+        r.value = " báo cáo ".into();
+        r.validate().unwrap();
+        assert_eq!(r.value, "báo cáo");
+        let mut s = Settings::default();
+        s.downloads.conditional_enabled = true;
+        s.downloads.rules.push(r.clone());
+        let mut loaded: Settings =
+            serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        loaded.validate().unwrap();
+        assert_eq!(
+            loaded.downloads.destination("BÁO CÁO.pdf"),
+            Some(r.directory.as_path())
+        );
+        s.downloads.rules.push(r);
+        assert!(s.validate().is_err());
+        loaded.downloads.rules[0].directory = "relative".into();
+        assert!(loaded.validate().is_err());
+    }
+
     #[test]
     fn abbreviations_count_display_characters_and_old_profiles_default_empty() {
         let mut a = sample();

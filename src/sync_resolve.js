@@ -34,7 +34,7 @@
    if(right<=left||bottom<=top)return {error:'Target control is outside the visible area.'};
    const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
    const points=[[clamp(r.left+r.width*a.target.rx,left,right),clamp(r.top+r.height*a.target.ry,top,bottom)],[(left+right)/2,(top+bottom)/2],[left+(right-left)*.25,top+(bottom-top)*.5],[left+(right-left)*.75,top+(bottom-top)*.5]];
-   for(const[x,y]of points){const hit=document.elementFromPoint(x,y);if(hit&&(hit===el||el.contains(hit)))return {x,y};}
+   for(const[x,y]of points){const hit=document.elementFromPoint(x,y);if(hit&&(hit===el||el.contains(hit)))return {x,y,hovered:el.matches(':hover')};}
    return {error:'Another element covers the target control.'};
  }
  if(a.kind==='scroll'){if(a.window)window.scrollTo(a.x,a.y);else el.scrollTo(a.x,a.y);return {done:true};}
