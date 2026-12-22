@@ -44,6 +44,14 @@ Matching is a case-insensitive literal substring search. The first matching rule
 
 Download completion/interruption notifications now use a native view above the website, with dismiss and **View downloads** actions. Opening a workspace dialog or locking the app hides the notification. [Rule controls](docs/download-rules.png) · [Notification over a website](docs/download-notification.png).
 
+### Mass Download for Anchanto OMS
+
+Add an **Anchanto OMS** profile and sign in on the website. Open **Mass Download** in the sidebar. Keep the signed-in OMS tab open so the report runner can use its current session. Select a profile, load its stores and warehouses, choose reports, and select **Run now**. The first integration supports the L’Oréal Vietnam tenant at `lorealoms.anchanto.com` and covers New Orders, Unsynced Orders, Incoming Stocks, and WSL. Incoming Stocks checks In-Process and In-Transit separately and skips empty results. WSL can take several minutes to compile. Each report shows its percentage when Anchanto provides one. Use **Search stores** to filter the store checklist by name or ID. Checked stores stay selected as you search.
+
+Set an **Interval in minutes** and **Save settings** to schedule that profile. Use 0 to turn scheduling off. The timer runs while AccountDeck is open and unlocked, and starts again when the run finishes. A signed-out or expired session pauses the schedule until you sign in and run again. Use **Run across profiles** to select multiple OMS profiles. Each profile uses its own sign-in and saved settings.
+
+Completed reports keep their Anchanto filenames and Excel extensions. AccountDeck applies the same conditional download rules and Save As behavior used for browser downloads. Anchanto may include unsynced orders from other stores, even when you select specific stores.
+
 ### Synchronizing profile tabs
 
 1. Open the same page in each profile you want to control. The site origin and path must match; query strings can differ.
@@ -74,7 +82,7 @@ Keyboard shortcuts work when workspace controls have focus: Ctrl+T new tab, Ctrl
 
 ## Updating
 
-Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.4.0 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
+Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.5.2 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
 
 ## Build and verify
 

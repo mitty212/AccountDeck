@@ -25,7 +25,7 @@ use windows::{
     core::{Interface, PWSTR, w},
 };
 use wry::{
-    PermissionKind, PermissionResponse, Rect, WebContext, WebView, WebViewBuilder,
+    PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebContext, WebView, WebViewBuilder,
     WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
@@ -137,7 +137,7 @@ fn build_tab(
     if let Some(env) = environment {
         builder = builder.with_environment(env);
     }
-    // This bridge handles only authenticated input-sync packets; it cannot execute application commands.
+    // This bridge handles authenticated sync and report-run events. Workspace commands use the shell.
     let view = builder
         .with_bounds(bounds(window, width, top))
         .with_visible(false)
@@ -161,7 +161,10 @@ fn build_tab(
                 PermissionResponse::Default
             }
         })
-        .with_on_page_load_handler(move |_, url| {
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, PageLoadEvent::Started) {
+                let _ = p.send_event(AppEvent::MassTabNavigated(load_id.clone()));
+            }
             let _ = p.send_event(AppEvent::Page {
                 id: load_id.clone(),
                 url,

@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod browser;
 mod download;
+mod mass;
 mod model;
 mod notification;
+mod report_file;
 mod session;
 mod snapshot_queue;
 mod sync;
@@ -45,6 +47,8 @@ enum AppEvent {
         result: Result<(), String>,
     },
     Notification(String),
+    Mass(mass::Event),
+    MassTabNavigated(String),
     CloseTab(String),
     DownloadProgress {
         id: String,
@@ -79,6 +83,7 @@ struct App {
     browsers: HashMap<String, browser::Browser>,
     shell: WebView,
     notification: notification::Notification,
+    mass: mass::Manager,
     window: Window,
     settings: Settings,
     directory: PathBuf,
@@ -172,7 +177,7 @@ impl App {
             })
             .unwrap_or_default();
         let candidates=self.browsers.iter().flat_map(|(id,b)|b.tabs.iter().map(move|t|json!({"id":t.id,"profile":id,"name":self.settings.accounts.iter().find(|a|&a.id==id).map(|a|&a.name),"title":t.title,"url":t.url}))).collect::<Vec<_>>();
-        let state = json!({"accounts":self.settings.accounts,"active":self.settings.active,"theme":self.settings.theme,"locked":self.locked,"has_password":self.settings.password_hash.is_some(),"version":env!("CARGO_PKG_VERSION"),"data_path":self.directory,"loaded":self.browsers.keys().collect::<Vec<_>>(),"current_url":tab.map(|t|&t.url),"current_title":tab.map(|t|&t.title),"tabs":tabs,"active_tab":browser.map(|b|&b.active_tab),"sync":self.sync_selection,"sync_candidates":candidates,"sync_ready":self.sync_ready,"sync_feedback":self.sync_feedback,"sidebar_collapsed":self.settings.sidebar_collapsed,"top_compact":self.settings.top_compact,"custom_services":self.settings.custom_services,"download_items":self.download_items,"downloads":{"directory":self.settings.downloads.directory.clone().unwrap_or_else(download::default_directory),"ask_where_to_save":self.settings.downloads.ask_where_to_save,"conditional_enabled":self.settings.downloads.conditional_enabled,"rules":self.settings.downloads.rules}});
+        let state = json!({"accounts":self.settings.accounts,"active":self.settings.active,"theme":self.settings.theme,"locked":self.locked,"has_password":self.settings.password_hash.is_some(),"version":env!("CARGO_PKG_VERSION"),"data_path":self.directory,"loaded":self.browsers.keys().collect::<Vec<_>>(),"current_url":tab.map(|t|&t.url),"current_title":tab.map(|t|&t.title),"tabs":tabs,"active_tab":browser.map(|b|&b.active_tab),"sync":self.sync_selection,"sync_candidates":candidates,"sync_ready":self.sync_ready,"sync_feedback":self.sync_feedback,"sidebar_collapsed":self.settings.sidebar_collapsed,"top_compact":self.settings.top_compact,"custom_services":self.settings.custom_services,"download_items":self.download_items,"mass":self.mass_state(),"downloads":{"directory":self.settings.downloads.directory.clone().unwrap_or_else(download::default_directory),"ask_where_to_save":self.settings.downloads.ask_where_to_save,"conditional_enabled":self.settings.downloads.conditional_enabled,"rules":self.settings.downloads.rules}});
         let _ = self
             .shell
             .evaluate_script(&format!("window.receiveState({state})"));
@@ -187,7 +192,10 @@ impl App {
                         && tab.id == b.active_tab,
                 );
                 // Hidden target controllers must continue rendering to acknowledge native input.
-                if !self.locked && !self.overlay && self.sync_selection.targets.contains(&tab.id) {
+                if !self.locked
+                    && ((!self.overlay && self.sync_selection.targets.contains(&tab.id))
+                        || self.mass_uses_tab(&tab.id))
+                {
                     unsafe {
                         let _ = tab.view.controller().SetIsVisible(true);
                     }
@@ -230,6 +238,7 @@ impl App {
             .find(|(_, b)| b.tabs.iter().any(|t| t.id == id))
             .map(|(id, _)| id.clone())
             .ok_or("Tab was not found.")?;
+        self.mass_cancel_tab(id);
         self.stop_sync();
         let a = self
             .settings
@@ -333,6 +342,47 @@ impl App {
             }
         }
     }
+    fn update_download(
+        &mut self,
+        id: &str,
+        received: u64,
+        total: Option<u64>,
+        status: String,
+        notify: bool,
+    ) {
+        if let Some(item) = self.download_items.iter_mut().find(|i| i.id == id) {
+            let finished = matches!(status.as_str(), "complete" | "interrupted")
+                && item.status != status
+                && !matches!(
+                    item.status.as_str(),
+                    "complete" | "interrupted" | "canceled" | "failed"
+                );
+            item.received = received;
+            item.total = total;
+            if !matches!(item.status.as_str(), "canceled" | "failed") {
+                item.status = status;
+            }
+            if finished && notify && !self.locked {
+                let success = item.status == "complete";
+                let message = if success {
+                    format!(
+                        "{}\n{}",
+                        item.name,
+                        item.path
+                            .as_ref()
+                            .and_then(|p| p.parent())
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default()
+                    )
+                } else {
+                    format!("Download interrupted: {}", item.name)
+                };
+                self.notification
+                    .show(&self.window, &message, success, &self.settings.theme);
+            }
+        }
+        self.download_dirty = true;
+    }
     fn download(
         &mut self,
         id: String,
@@ -363,27 +413,8 @@ impl App {
                 status: "waiting".into(),
             });
             self.send_state();
-            let directory = self
-                .settings
-                .downloads
-                .directory
-                .clone()
-                .unwrap_or_else(download::default_directory);
-            let matched = self
-                .settings
-                .downloads
-                .destination(original)
-                .map(std::path::Path::to_path_buf);
-            let path = if let Some(folder) = matched {
-                Some(download::reserve(&folder, &name)?)
-            } else if self.settings.downloads.needs_prompt(original) {
-                rfd::FileDialog::new()
-                    .set_directory(&directory)
-                    .set_file_name(&name)
-                    .save_file()
-            } else {
-                Some(download::reserve(&directory, &name)?)
-            };
+            let path = download::choose_target(&self.settings.downloads, original)?
+                .map(|target| target.path);
             unsafe {
                 if let Some(path) = path {
                     if let Some(item) = self.download_items.iter_mut().find(|i| i.id == id) {
@@ -431,10 +462,7 @@ impl App {
         }
         result
     }
-    fn activate(&mut self, id: &str) -> Result<(), String> {
-        if self.locked {
-            return Err("Unlock the workspace first.".into());
-        }
+    fn ensure_profile(&mut self, id: &str) -> Result<(), String> {
         let a = self
             .settings
             .accounts
@@ -442,8 +470,6 @@ impl App {
             .find(|a| a.id == id)
             .ok_or("Account was not found.")?
             .clone();
-        self.stop_sync();
-        self.sleeping.remove(id);
         if !self.browsers.contains_key(id) {
             let b = browser::create(
                 &self.window,
@@ -461,6 +487,16 @@ impl App {
             )?;
             self.browsers.insert(id.into(), b);
         }
+        Ok(())
+    }
+    fn activate(&mut self, id: &str) -> Result<(), String> {
+        if self.locked {
+            return Err("Unlock the workspace first.".into());
+        }
+        self.stop_sync();
+        self.sleeping.remove(id);
+        self.mass_wake_profile(id);
+        self.ensure_profile(id)?;
         self.settings.active = Some(id.into());
         self.visibility();
         self.save()?;
@@ -544,6 +580,7 @@ impl App {
             return Err("Set a workspace password in settings first.".into());
         }
         self.stop_sync();
+        self.mass_stop_all();
         self.locked = true;
         self.overlay = false;
         self.visibility();
@@ -566,6 +603,7 @@ impl App {
         match op {
             "quit" => {
                 self.stop_sync();
+                self.mass_stop_all();
                 self.closing = Some(Instant::now());
                 self.snapshot_all();
             }
@@ -662,6 +700,7 @@ impl App {
                     return Err("Account was not found.".into());
                 }
                 self.stop_sync();
+                self.mass_forget(id);
                 self.browsers.remove(id);
                 self.settings.open_tabs.remove(id);
                 self.settings.active_tabs.remove(id);
@@ -689,6 +728,7 @@ impl App {
                     return Ok(());
                 }
                 self.stop_sync();
+                self.mass_pause_profile(id);
                 self.sleeping.insert(id.into());
                 if let Err(e) = self.snapshot(id, true) {
                     self.sleeping.remove(id);
@@ -804,6 +844,9 @@ impl App {
                         let _ = t.view.set_bounds(bounds);
                     }
                 }
+            }
+            "mass_save" | "mass_lookup" | "mass_run" | "mass_run_selected" | "mass_stop" => {
+                self.mass_command(op, &v)?;
             }
             "download_choose" => {
                 if let Some(path) = rfd::FileDialog::new()
@@ -1183,7 +1226,11 @@ fn run() -> Result<(), String> {
     cleanup_deleted(&directory, &settings);
     let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+    let icon = tao::window::Icon::from_resource(101, None).ok();
     let window = WindowBuilder::new()
+        .with_window_icon(icon.clone())
+        .with_taskbar_icon(icon)
         .with_title("AccountDeck")
         .with_inner_size(LogicalSize::new(1280., 840.))
         .with_min_inner_size(LogicalSize::new(900., 600.))
@@ -1199,15 +1246,28 @@ fn run() -> Result<(), String> {
     }
     let shell = shell_builder
         .with_custom_protocol("accountdeck".into(), |_, request| {
-            let allowed = request.uri().path() == "/index.html";
+            let (status, mime, body): (u16, &str, &[u8]) = match request.uri().path() {
+                "/index.html" => (
+                    200,
+                    "text/html; charset=utf-8",
+                    include_bytes!("shell.html"),
+                ),
+                "/logo.svg" => (
+                    200,
+                    "image/svg+xml",
+                    include_bytes!("../assets/accountdeck.svg"),
+                ),
+                "/mass.js" => (
+                    200,
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("mass_ui.js"),
+                ),
+                _ => (404, "text/plain", b""),
+            };
             wry::http::Response::builder()
-                .status(if allowed { 200 } else { 404 })
-                .header("Content-Type", "text/html; charset=utf-8")
-                .body(std::borrow::Cow::Borrowed(if allowed {
-                    include_bytes!("shell.html").as_slice()
-                } else {
-                    &[]
-                }))
+                .status(status)
+                .header("Content-Type", mime)
+                .body(std::borrow::Cow::Borrowed(body))
                 .unwrap()
         })
         .with_url("accountdeck://localhost/index.html")
@@ -1231,6 +1291,7 @@ fn run() -> Result<(), String> {
         browsers: HashMap::new(),
         shell,
         notification,
+        mass: mass::Manager::default(),
         window,
         settings,
         directory,
@@ -1271,6 +1332,7 @@ fn run() -> Result<(), String> {
                 if window_id == app.window.id() {
                     if app.closing.is_none() {
                         app.stop_sync();
+                        app.mass_stop_all();
                         app.closing = Some(Instant::now());
                         app.snapshot_all();
                         let _ = app.save();
@@ -1291,12 +1353,20 @@ fn run() -> Result<(), String> {
                     app.error(&e);
                 }
             }
+            Event::UserEvent(AppEvent::Mass(event)) => app.mass_event(event),
+            Event::UserEvent(AppEvent::MassTabNavigated(tab)) => app.mass_cancel_tab(&tab),
             Event::UserEvent(AppEvent::Warning(message)) => app.error(&message),
             Event::UserEvent(AppEvent::Page{id,url,title})=>{
                 for b in app.browsers.values_mut(){if let Some(t)=b.tabs.iter_mut().find(|t|t.id==id){if !url.is_empty()&&url!="about:blank"{t.url=url.clone();}if let Some(title)=title.as_ref(){t.title=title.clone();}break;}}
                 app.refresh_sync();app.send_state();
             },
-            Event::UserEvent(AppEvent::SyncInput{tab,origin,body})=>app.sync_input(&tab,&origin,&body),
+            Event::UserEvent(AppEvent::SyncInput{tab,origin,body})=>{
+                if body.starts_with("{\"run\":") {
+                    app.mass_tab_message(&tab, origin, body);
+                } else {
+                    app.sync_input(&tab,&origin,&body);
+                }
+            },
             Event::UserEvent(AppEvent::SyncResult{tab,epoch,result})=>{
                 if app.sync_epoch.load(Ordering::Relaxed)==epoch {
                     let value=match result{Ok(())=>json!({"status":"synced"}),Err(reason)=>json!({"status":"skipped","reason":reason})};
@@ -1306,12 +1376,7 @@ fn run() -> Result<(), String> {
             Event::UserEvent(AppEvent::CloseTab(id))=>{if let Err(e)=app.close_tab(&id){app.error(&e);}},
             Event::UserEvent(AppEvent::Download{id,args,deferral})=>{if let Err(e)=app.download(id,args,deferral){app.error(&e);}},
             Event::UserEvent(AppEvent::DownloadProgress{id,received,total,status})=>{
-                if let Some(item)=app.download_items.iter_mut().find(|i|i.id==id){
-                    let finished=matches!(status.as_str(),"complete"|"interrupted") && item.status!=status && !matches!(item.status.as_str(),"complete"|"interrupted"|"canceled"|"failed");
-                    item.received=received;item.total=total;if !matches!(item.status.as_str(),"canceled"|"failed"){item.status=status;}
-                    if finished&&!app.locked{let success=item.status=="complete";let message=if success{format!("{}\n{}",item.name,item.path.as_ref().and_then(|p|p.parent()).map(|p|p.display().to_string()).unwrap_or_default())}else{format!("Download interrupted: {}",item.name)};app.notification.show(&app.window,&message,success,&app.settings.theme);}
-                }
-                app.download_dirty=true;
+                app.update_download(&id, received, total, status, true);
             },
             Event::UserEvent(AppEvent::Notification(action))=>{
                 app.notification.hide();
@@ -1332,6 +1397,7 @@ fn run() -> Result<(), String> {
             }
             _ => {}
         }
+        app.mass_tick();
         app.notification.tick(&app.window,app.locked||app.overlay);
         if (app.download_dirty||app.sync_dirty)&&app.last_download_ui.elapsed()>=Duration::from_millis(150){
             app.send_state();app.download_dirty=false;app.sync_dirty=false;app.last_download_ui=Instant::now();

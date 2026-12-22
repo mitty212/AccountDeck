@@ -1,6 +1,6 @@
 [package]
 name = "accountdeck"
-version = "0.4.0"
+version = "0.5.2"
 edition = "2024"
 description = "Portable, isolated multi-account browser for Windows"
 license = "MIT"
@@ -17,7 +17,7 @@ directories = "6"
 unicode-segmentation = "1.13"
 rfd = "0.15"
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Threading", "Win32_Security_Cryptography"] }
+windows = { version = "0.62", features = ["Win32_Networking_WinHttp", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Threading", "Win32_Security_Cryptography"] }
 
 [profile.release]
 lto = "thin"

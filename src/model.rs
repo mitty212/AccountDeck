@@ -245,6 +245,8 @@ pub struct Settings {
     pub top_compact: bool,
     #[serde(default)]
     pub custom_services: Vec<ServicePreset>,
+    #[serde(default)]
+    pub mass_download: HashMap<String, crate::mass::Config>,
 }
 
 impl Default for Settings {
@@ -260,6 +262,7 @@ impl Default for Settings {
             sidebar_collapsed: false,
             top_compact: false,
             custom_services: Vec::new(),
+            mass_download: HashMap::new(),
         }
     }
 }
@@ -337,6 +340,10 @@ impl Settings {
             if !rules.insert(rule.id.clone()) {
                 return Err("Duplicate download rule ID.".into());
             }
+        }
+        self.mass_download.retain(|id, _| ids.contains(id));
+        for config in self.mass_download.values_mut() {
+            config.validate()?;
         }
         self.open_tabs.retain(|id, _| ids.contains(id));
         self.active_tabs.retain(|id, _| ids.contains(id));

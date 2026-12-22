@@ -1,5 +1,21 @@
 # Changes
 
+## 0.5.2 — 22 December 2026
+
+- Mass Download displays the compile percentage reported by Anchanto.
+- Store selection supports search and checkboxes, with selections preserved when filtering.
+
+## 0.5.1 — 22 December 2026
+
+- Mass Download now reuses the profile’s open OMS tab and its tab-local sign-in data.
+- Report lookup distinguishes missing sign-in data from an authentication rejection by Anchanto.
+
+## 0.5.0 — 22 December 2026
+
+- Added Mass Download for L’Oréal Vietnam Anchanto OMS, with report selection, store and warehouse lookup, and an interval per profile.
+- Added runs across selected profiles. Each run uses that profile’s own WebView2 session, tracks Bulk Activities, and sends completed files through the workspace download rules.
+- Added the fanned-deck logo to the app and its Windows executable and taskbar icon.
+
 ## 0.4.0 — 2 December 2026
 
 - Moved download notifications into a native child view above website views, with dismissal, an eight-second timeout, and a View downloads action. Download paths are visible in the progress panel.

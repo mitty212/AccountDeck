@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AccountDeck</title>
 <style>
@@ -14,16 +14,30 @@
 .profile[draggable=true]{cursor:grab}.profile.dragging{opacity:.4}.profile.drop-before{box-shadow:0 -3px 0 var(--accent)}.profile.drop-after{box-shadow:0 3px 0 var(--accent)}.avatar{white-space:nowrap;overflow:hidden}.service-editor{grid-column:1/-1;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 16px}.service-editor .fields{margin:10px 0}.preset{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.preset.addService{font-size:24px;color:var(--accent)}.download-button{font-size:13px;min-width:42px;white-space:nowrap}.download-button.busy{color:var(--accent);background:var(--raised)}.download-item{padding:14px 0;border-bottom:1px solid var(--line)}.download-item strong{font-size:12px;overflow-wrap:anywhere}.download-item progress{display:block;width:100%;height:8px;accent-color:var(--accent);margin:10px 0}.download-item .small{margin-top:6px}.topcompact .toolbar{height:48px;padding-top:7px;padding-bottom:7px}.topcompact .toolbarTop,.topcompact .tabrow{display:none}.topcompact .empty{top:48px}.compact-only{display:none}.topcompact .compact-only{display:inline-flex}.topcompact .addressRow{margin:0}.sync-problem{color:var(--danger)}
 
 .download-rule{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:12px 0}.download-rule strong{font-size:12px;overflow-wrap:anywhere}.download-rule .secondary{padding:6px 8px;font-size:10px}.download-rule .row{gap:3px}#downloadRuleEditor{margin-top:14px}#downloadRuleEditor .row{margin-top:12px}
+.deck-logo.brandmark{background:transparent;border:0;object-fit:contain}
+.mass-form{display:grid;gap:12px}
+.mass-notice{margin:12px 0;overflow-wrap:anywhere}
+.mass-options select[multiple]{min-height:96px}
+.mass-store-picker{display:grid;gap:7px;margin:0;padding:0;border:0;min-width:0}
+.mass-store-picker .field input{padding:7px 9px}
+.mass-store-list{max-height:145px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:3px 7px}
+.mass-store-list .checkrow{margin:0;padding:6px 0;overflow-wrap:anywhere}
+.mass-store-list p{margin:6px 0}
+.mass-targets{margin:18px 0 0}
+.mass-targets summary{cursor:pointer;color:var(--accent);font-size:12px}
+.mass-task{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px}
+.mass-actions{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
 </style>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 </head>
 <body>
 <aside class="sidebar">
- <div class="brand row"><div class="brandmark">≋</div><div><div class="brandname">AccountDeck</div><div class="brandcaption">Your accounts, together</div></div></div>
+ <div class="brand row"><img class="brandmark deck-logo" src="/logo.svg" alt=""><div><div class="brandname">AccountDeck</div><div class="brandcaption">Your accounts, together</div></div></div>
  <button class="primary add" id="addAccount">＋ &nbsp; Add account</button>
  <div class="searchwrap"><span>⌕</span><input id="search" placeholder="Find an account…" aria-label="Search accounts" autocomplete="off"></div>
  <div class="listheading"><span>ACCOUNTS</span><span id="accountCount">0</span></div>
  <div id="accountList"></div>
- <div class="footer"><button id="syncSettings" title="Synchronize tabs" class="footerbutton"><span>⇉</span> Synchronize tabs</button><button id="settings" title="Workspace settings" class="footerbutton"><span>⚙</span> Workspace settings</button><button id="lock" title="Lock workspace" class="footerbutton hidden"><span>♙</span> Lock workspace</button><div class="footerhint">Private profiles. Unlimited accounts.<br><span id="version">AccountDeck</span></div></div>
+ <div class="footer"><button id="massDownload" class="footerbutton hidden" title="Mass Download"><span aria-hidden="true">⇣</span>Mass Download</button><button id="syncSettings" title="Synchronize tabs" class="footerbutton"><span>⇉</span> Synchronize tabs</button><button id="settings" title="Workspace settings" class="footerbutton"><span>⚙</span> Workspace settings</button><button id="lock" title="Lock workspace" class="footerbutton hidden"><span>♙</span> Lock workspace</button><div class="footerhint">Private profiles. Unlimited accounts.<br><span id="version">AccountDeck</span></div></div>
 </aside>
 <header class="toolbar">
  <div class="row spread toolbarTop"><div class="row"><button id="sidebarToggle" class="icon" title="Collapse sidebar" aria-label="Collapse sidebar">«</button><div id="currentName" class="currentname">Your workspace</div></div><div id="syncIndicator" class="syncLive hidden"><span id="syncStatus"></span><button id="syncStop">Stop sync</button></div><div class="workspaceLabel">ACCOUNTDECK</div></div>
@@ -32,7 +46,7 @@
 </header>
 <main class="empty" id="empty"><div class="welcome"><div class="eyebrow">A little more room for everything</div><h1>Every account.<br>One calm workspace.</h1><p>Keep work, friends, and everything in between within reach. Add a website and sign in — each account gets its own private browsing profile.</p><button class="primary" id="welcomeAdd">Add your first account &nbsp; →</button><div class="features"><div class="feature"><div class="featureIcon">◈</div><strong>Separate sessions</strong>Keep multiple logins side by side.</div><div class="feature"><div class="featureIcon">▦</div><strong>Your own layout</strong>Organize accounts into groups.</div><div class="feature"><div class="featureIcon">☾</div><strong>Less background work</strong>Put unused accounts to sleep.</div></div></div></main>
 <div id="modalBackdrop" class="modalbackdrop hidden"><section id="modal" class="modal" role="dialog" aria-modal="true" aria-label="AccountDeck dialog"></section></div>
-<div id="lockscreen" class="lockscreen hidden"><form id="unlockForm" class="lockcard"><div class="brandmark">≋</div><h2>Welcome back.</h2><p>Enter your workspace password to continue.</p><input type="password" id="unlockPassword" placeholder="Workspace password" aria-label="Workspace password" autocomplete="current-password" required><button class="primary">Unlock workspace</button><div id="lockError" class="lockError" aria-live="polite"></div></form></div>
+<div id="lockscreen" class="lockscreen hidden"><form id="unlockForm" class="lockcard"><img class="brandmark deck-logo" src="/logo.svg" alt=""><h2>Welcome back.</h2><p>Enter your workspace password to continue.</p><input type="password" id="unlockPassword" placeholder="Workspace password" aria-label="Workspace password" autocomplete="current-password" required><button class="primary">Unlock workspace</button><div id="lockError" class="lockError" aria-live="polite"></div></form></div>
 <div id="toast" class="toast hidden" role="status"></div>
 <script>
 'use strict';
@@ -41,7 +55,7 @@ let refreshPresets=null,profileDrag=null;
 let refreshDownloadRules=null;
 let state={accounts:[],active:null,theme:'dark',locked:false,has_password:false,loaded:[],current_url:'',current_title:''}, modalKind=null, toastTimer;
 const colors=['#347d73','#5478bd','#9568b7','#c17956','#b15d7a','#79854b'];
-const services=[['Facebook','https://www.facebook.com'],['Messenger','https://www.messenger.com'],['Zalo','https://chat.zalo.me'],['Telegram','https://web.telegram.org'],['Discord','https://discord.com/app'],['Instagram','https://www.instagram.com'],['WhatsApp','https://web.whatsapp.com'],['Gmail','https://mail.google.com']];
+const services=[['Facebook','https://www.facebook.com'],['Messenger','https://www.messenger.com'],['Zalo','https://chat.zalo.me'],['Telegram','https://web.telegram.org'],['Discord','https://discord.com/app'],['Instagram','https://www.instagram.com'],['WhatsApp','https://web.whatsapp.com'],['Gmail','https://mail.google.com'],['Anchanto OMS','https://lorealoms.anchanto.com/']];
 function send(command){if(window.ipc)window.ipc.postMessage(JSON.stringify(command))}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 function activeAccount(){return state.accounts.find(a=>a.id===state.active)}
@@ -86,7 +100,7 @@ window.receiveState=function(next){
  const syncing=!!state.sync?.source;$('syncIndicator').classList.toggle('hidden',!syncing);$('compactSyncStop').classList.toggle('hidden',!syncing);const issues=Object.values(state.sync_feedback||{}).filter(x=>x.status==='skipped');$('syncStatus').textContent=syncing?((state.sync_ready?'Sync on':'Starting sync')+' · '+state.sync.targets.length+' targets'+(issues.length?' · '+issues.length+' skipped':'')):'';$('syncStatus').classList.toggle('sync-problem',issues.length>0);$('syncIndicator').title=issues.map(x=>x.reason).join('; ');
  if(JSON.stringify(old.downloads?.rules)!==JSON.stringify(state.downloads?.rules)||old.downloads?.conditional_enabled!==state.downloads?.conditional_enabled)refreshDownloadRules?.();
  if(modalKind==='settings'){if($('downloadFolder'))$('downloadFolder').value=state.downloads?.directory||'';if($('downloadAsk'))$('downloadAsk').checked=state.downloads?.ask_where_to_save!==false;}
- const a=activeAccount();$('currentName').textContent=a?(a.group?a.group+' / ':'')+a.name:'Your workspace';$('currentName').title=state.current_title||'';if(document.activeElement!==$('address'))$('address').value=a?(state.current_url||a.url):'';$('address').disabled=!a;$('address').placeholder=a?'Enter a website address':'Add an account to start browsing';document.querySelectorAll('.browserAction').forEach(n=>n.disabled=!a);$('zoomReset').textContent=Math.round((a?.zoom||1)*100)+'%';$('empty').classList.toggle('hidden',!!a);$('lock').classList.toggle('hidden',!state.has_password);$('version').textContent='AccountDeck '+(state.version||'0.4.0');$('lockscreen').classList.toggle('hidden',!state.locked);blockBackground(state.locked||!!modalKind);renderDownloads();
+ const a=activeAccount();$('currentName').textContent=a?(a.group?a.group+' / ':'')+a.name:'Your workspace';$('currentName').title=state.current_title||'';if(document.activeElement!==$('address'))$('address').value=a?(state.current_url||a.url):'';$('address').disabled=!a;$('address').placeholder=a?'Enter a website address':'Add an account to start browsing';document.querySelectorAll('.browserAction').forEach(n=>n.disabled=!a);$('zoomReset').textContent=Math.round((a?.zoom||1)*100)+'%';$('empty').classList.toggle('hidden',!!a);$('lock').classList.toggle('hidden',!state.has_password);$('version').textContent='AccountDeck '+(state.version||'0.5.2');$('lockscreen').classList.toggle('hidden',!state.locked);blockBackground(state.locked||!!modalKind);renderDownloads();window.updateMassDownload?.();
  if(state.locked&&!wasLocked){closeModal();$('unlockPassword').value='';$('lockError').textContent='';setTimeout(()=>$('unlockPassword').focus(),30)}if(!state.locked&&wasLocked){$('unlockPassword').value='';$('lockError').textContent=''}
 };
 window.showNotice=function(message){$('toast').classList.add('noticeToast');$('toast').textContent=message;$('toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),7000)};
@@ -132,5 +146,6 @@ $('addAccount').onclick=$('welcomeAdd').onclick=()=>accountModal();$('settings')
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&(state.locked||modalKind)){const host=state.locked?$('lockscreen'):$('modal');const focusable=[...host.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')];const first=focusable[0],last=focusable[focusable.length-1];if(first&&e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(last&&!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}if(state.locked)return;if(e.key==='Escape'){closeModal();return}if(!e.ctrlKey||e.altKey||e.shiftKey)return;const k=e.key.toLowerCase();if(k==='k'){e.preventDefault();closeModal();$('search').focus();$('search').select()}else if(k==='l'&&activeAccount()){e.preventDefault();closeModal();$('address').focus();$('address').select()}else if(k==='t'&&activeAccount()){e.preventDefault();closeModal();send({op:'tab_new'})}else if(k==='w'&&state.active_tab){e.preventDefault();closeModal();send({op:'tab_close',id:state.active_tab})}else if(k==='n'){e.preventDefault();accountModal()}else if(/^[1-9]$/.test(k)&&!modalKind){const a=state.accounts[Number(k)-1];if(a){e.preventDefault();send({op:'switch',id:a.id})}}});
 renderAccounts();send({op:'ready'});
 </script>
+<script src="/mass.js"></script>
 </body>
 </html>

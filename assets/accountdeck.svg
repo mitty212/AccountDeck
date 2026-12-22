@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" fill="none">
+  <title>AccountDeck — Fanned Deck App Icon</title>
+  <!-- Desktop App Icon Squircle Frame -->
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="#111827"/>
+  <!-- Back Fanned Profile Card (Emerald-Teal) -->
+  <g transform="translate(0 -2)">
+    <g transform="rotate(24 44 90)">
+      <rect x="34" y="28" width="48" height="66" rx="10" fill="#14B8A6"/>
+    </g>
+    <!-- Middle Fanned Profile Card (Vibrant Indigo) -->
+    <g transform="rotate(12 44 90)">
+      <rect x="31" y="28" width="48" height="66" rx="10" fill="#4F46E5"/>
+    </g>
+    <!-- Front Active Browser Card (Pure White) -->
+    <rect x="28" y="27" width="49" height="68" rx="9" fill="#FFFFFF"/>
+    <!-- Minimal Browser Address-Bar Cutout -->
+    <rect x="35" y="34" width="35" height="7" rx="3.5" fill="#111827"/>
+  </g>
+</svg>

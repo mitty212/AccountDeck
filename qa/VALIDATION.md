@@ -1,20 +1,13 @@
-# Validation record — 0.4.0
+# Validation record for 0.5.2
 
-Validated on 2 December 2026 on the development Windows x64 computer with Rust 1.96.0 and installed WebView2.
+Validated on 22 December 2026 on Windows x64 with Microsoft Edge WebView2.
 
-Executable: 2,250,240 bytes. SHA-256: `62d93792c4e23434da1f5d2fe74e4bca0252dbf050c1764945ae7b1ef6eb8f27`. The embedded PE manifest has version `0.4.0.0` and execution level `asInvoker`. Architecture is x64, and the import table has no dynamic MSVC/UCRT dependency.
+The executable is 2,589,184 bytes. Its SHA-256 is `aa92a4d9952988a29cadf9b58ec4f766f45ef3e15a2b3e8e168fad88c7748061`. The PE manifest declares version `0.5.2.0` and execution level `asInvoker`.
 
-- `cargo test --locked`: **22 passed, 0 failed**. New cases cover rule validation/migration, Unicode matching, first-match priority, and mandatory prompting for unmatched filenames even when the ordinary ask preference is off. Existing storage, profile, URL, sync, atomic-write, collision, DPAPI, and shutdown sequencing tests passed.
-- `cargo build --release --locked`: passed.
-- `node qa/check_download_rules.mjs`: **11 checks passed** against the final release executable. Verified the actual rule editor, first-match automatic saving, exact downloaded contents, filename collision handling, edit/delete/reorder, persisted priority/folders/enable state, native notification ordering/dismissal, View downloads, and ordering after a new native tab is created. Verified an unmatched file opens a real process-owned Save As dialog with the global ask preference off; the harness cancels that dialog. Automatic routing uses text/Markdown fixture files.
-- `qa/check_notification_layer.py` read only the test application's native window hierarchy and captured that window through PrintWindow. The notification was above the website child even with a maximum-z-index website element. Inspected both the native composited capture and the rule-editor capture.
-- `node qa/check_sync_latency.mjs`: **90 target clicks received**, 30 per target across three selected followers and one source. The same repeated-click fixture measured median **30 ms**, p95 **33 ms** in 0.3.0, versus median **11 ms**, p95 **16 ms**, maximum **16 ms** in the final 0.4.0 build. This is a local fixture measurement, not a guarantee for live sites or a claim about all interaction patterns.
-- `node qa/check_features.mjs`: **18 checks passed** for tab storage/opener behavior, downloads, editable settings, hover/click/key/Unicode/rich-text mirroring, differing element IDs, protected/excluded fields, background popups, Stop, and persistence.
-- `node qa/check_usability.mjs`: **14 checks passed** for profile abbreviations/native drag/drop, custom services, compact controls, live download bytes, rendering of selected followers, nested links, trusted email replacement, password opt-in/reset, offscreen/covered controls, click completion during navigation, and restart persistence.
-- `node qa/check_app.mjs`: **8 native-interface checks passed** for account management, mute/pin/zoom, sleep/resume, lock/unlock, settings, and saved configuration.
-- `node qa/check_facebook.mjs`: **3 live checks passed**, using fresh profiles and dummy values only: email typing, explicitly opted-in password typing, and Forgotten password opening `/login/identify/` in both profiles. No login/recovery form was submitted.
-- `python qa/check_persistence.py`: passed clean-process cookie, HttpOnly session-cookie, localStorage, and IndexedDB isolation/recovery, with complete WebView2 shutdown between phases. A fresh third profile stayed empty.
+- `cargo test --locked` passed all 23 tests, including report storage scoping, download routing, profile and session persistence, and sync input validation.
+- `cargo build --release --locked` built the Windows x64 executable.
+- `node qa/check_app.mjs` passed all 8 native interface checks against the release executable, covering account management, profile isolation, sleep and resume, workspace locking, and saved settings.
+- `node qa/check_mass_download.mjs` passed all 8 checks against a local OMS fixture. It verified signed-in tab reuse, store selection across searches, compiling progress at 0%, 62%, and 100%, waiting for a completed report and download URL, two isolated profiles, original report filenames, download rules, scheduled runs, and pausing on an authentication failure. It also checked that saved settings contained no session tokens.
+- Live verification in 0.5.1 covered authenticated Anchanto store and warehouse lookups. Report generation and downloads were exercised with the local fixture.
 
-**Unresolved:** repeated PDF downloading caused a host exit in both 0.3.0 and 0.4.0 on this machine. See [known issues](KNOWN_ISSUES.md). The routing/notification checks above do not establish repeated PDF compatibility. The folder picker and actually saving a manually selected Save As path were not automated. No physical Windows reboot was exercised.
-
-All harnesses use disposable workspaces. Debug listeners require explicit test environment variables. Action payloads and password values are not written to production settings/logs. Sync remains selected-tab, top-level, matching-origin/path only; payment/OTP fields are excluded, and password mirroring needs explicit per-session opt-in. Embedded frames and differing/complex site layouts remain outside the tested scope.
+See [known issues](KNOWN_ISSUES.md) for the repeated PDF download failure documented in earlier versions.

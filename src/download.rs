@@ -41,6 +41,43 @@ pub fn report(
     }
 }
 
+pub struct Target {
+    pub path: PathBuf,
+    pub reserved: bool,
+}
+
+pub fn choose_target(
+    settings: &crate::model::DownloadSettings,
+    original: &str,
+) -> Result<Option<Target>, String> {
+    let name = filename(original);
+    if let Some(folder) = settings.destination(original) {
+        return reserve(folder, &name).map(|path| {
+            Some(Target {
+                path,
+                reserved: true,
+            })
+        });
+    }
+    let folder = settings.directory.clone().unwrap_or_else(default_directory);
+    if settings.needs_prompt(original) {
+        return Ok(rfd::FileDialog::new()
+            .set_directory(folder)
+            .set_file_name(name)
+            .save_file()
+            .map(|path| Target {
+                path,
+                reserved: false,
+            }));
+    }
+    reserve(&folder, &name).map(|path| {
+        Some(Target {
+            path,
+            reserved: true,
+        })
+    })
+}
+
 pub fn default_directory() -> PathBuf {
     directories::UserDirs::new()
         .and_then(|u| u.download_dir().map(Path::to_path_buf))
