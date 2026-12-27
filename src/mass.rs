@@ -19,7 +19,7 @@ const MAX_JOBS: usize = 3;
 const TASKS: &[&str] = &["wsl", "new_orders", "unsynced", "approve", "in_transit"];
 const REPORTS: &[&str] = &["wsl", "new_orders", "unsynced", "incoming"];
 const SESSION_READER: &str = include_str!("anchanto_session.js");
-static SAVE_PROMPT: Mutex<()> = Mutex::new(());
+pub(crate) static SAVE_PROMPT: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -360,7 +360,7 @@ impl App {
     }
 
     pub fn mass_state(&self) -> Value {
-        let profiles: Vec<_> = self
+        let mut profiles: Vec<_> = self
             .settings
             .accounts
             .iter()
@@ -381,7 +381,7 @@ impl App {
                         .map(|(_, signed_in)| *signed_in)
                 });
                 json!({
-                    "id": key, "name": account.name, "config": config,
+                    "id": key, "name": account.name, "provider": "anchanto", "config": config,
                     "signed_in": signed_in, "status": self.mass.status.get(key),
                     "running": self.mass.jobs.contains_key(key),
                     "queued": self.mass.queue.iter().any(|(id, _)| id == key),
@@ -389,10 +389,14 @@ impl App {
                 })
             })
             .collect();
+        profiles.extend(self.lazada_state());
         json!({ "origin": OMS_ORIGIN, "profiles": profiles })
     }
 
     pub fn mass_command(&mut self, op: &str, value: &Value) -> Result<(), String> {
+        if value["provider"].as_str() == Some("lazada") {
+            return self.lazada_command(op, value);
+        }
         let profile = value["id"].as_str().unwrap_or_default();
         if op == "mass_run_selected" {
             let ids = value["ids"].as_array().ok_or("Select OMS profiles.")?;
@@ -471,17 +475,20 @@ impl App {
     }
 
     pub fn mass_pause_profile(&mut self, profile: &str) {
+        self.lazada_pause(profile);
         self.mass.suspended.insert(profile.into());
         self.mass_stop(profile, "Paused while this profile is asleep.");
     }
 
     pub fn mass_wake_profile(&mut self, profile: &str) {
+        self.lazada_wake(profile);
         if self.mass.suspended.remove(profile) {
             self.mass_reset_timer(profile);
         }
     }
 
     pub fn mass_forget(&mut self, profile: &str) {
+        self.lazada_forget(profile);
         self.mass_stop(profile, "Profile removed.");
         self.settings.mass_download.remove(profile);
         self.mass.next.remove(profile);
@@ -491,6 +498,7 @@ impl App {
     }
 
     pub fn mass_stop_all(&mut self) {
+        self.lazada_stop_all();
         let profiles: Vec<_> = self
             .mass
             .jobs
@@ -525,6 +533,7 @@ impl App {
     }
 
     pub fn mass_tick(&mut self) {
+        self.lazada_tick();
         while let Ok(event) = self.mass.receiver.try_recv() {
             self.mass_event(event);
         }

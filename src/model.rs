@@ -247,6 +247,8 @@ pub struct Settings {
     pub custom_services: Vec<ServicePreset>,
     #[serde(default)]
     pub mass_download: HashMap<String, crate::mass::Config>,
+    #[serde(default)]
+    pub lazada_download: HashMap<String, crate::lazada::Config>,
 }
 
 impl Default for Settings {
@@ -263,6 +265,7 @@ impl Default for Settings {
             top_compact: false,
             custom_services: Vec::new(),
             mass_download: HashMap::new(),
+            lazada_download: HashMap::new(),
         }
     }
 }
@@ -343,6 +346,10 @@ impl Settings {
         }
         self.mass_download.retain(|id, _| ids.contains(id));
         for config in self.mass_download.values_mut() {
+            config.validate()?;
+        }
+        self.lazada_download.retain(|id, _| ids.contains(id));
+        for config in self.lazada_download.values_mut() {
             config.validate()?;
         }
         self.open_tabs.retain(|id, _| ids.contains(id));

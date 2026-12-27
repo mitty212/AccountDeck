@@ -55,7 +55,7 @@ let refreshPresets=null,profileDrag=null;
 let refreshDownloadRules=null;
 let state={accounts:[],active:null,theme:'dark',locked:false,has_password:false,loaded:[],current_url:'',current_title:''}, modalKind=null, toastTimer;
 const colors=['#347d73','#5478bd','#9568b7','#c17956','#b15d7a','#79854b'];
-const services=[['Facebook','https://www.facebook.com'],['Messenger','https://www.messenger.com'],['Zalo','https://chat.zalo.me'],['Telegram','https://web.telegram.org'],['Discord','https://discord.com/app'],['Instagram','https://www.instagram.com'],['WhatsApp','https://web.whatsapp.com'],['Gmail','https://mail.google.com'],['Anchanto OMS','https://lorealoms.anchanto.com/']];
+const services=[['Facebook','https://www.facebook.com'],['Messenger','https://www.messenger.com'],['Zalo','https://chat.zalo.me'],['Telegram','https://web.telegram.org'],['Discord','https://discord.com/app'],['Instagram','https://www.instagram.com'],['WhatsApp','https://web.whatsapp.com'],['Gmail','https://mail.google.com'],['Anchanto OMS','https://lorealoms.anchanto.com/'],['Lazada BMS','https://bms.lazada.com/']];
 function send(command){if(window.ipc)window.ipc.postMessage(JSON.stringify(command))}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 function activeAccount(){return state.accounts.find(a=>a.id===state.active)}

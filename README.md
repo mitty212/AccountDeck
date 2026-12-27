@@ -52,6 +52,18 @@ Set an **Interval in minutes** and **Save settings** to schedule that profile. U
 
 Completed reports keep their Anchanto filenames and Excel extensions. AccountDeck applies the same conditional download rules and Save As behavior used for browser downloads. Anchanto may include unsynced orders from other stores, even when you select specific stores.
 
+### Mass Download for Lazada BMS
+
+Add a **Lazada BMS** profile and sign in to your seller account, then open BMS. Repeat for each seller account using a separate AccountDeck profile. Open **Mass Download**, choose **Lazada BMS** under **Website**, and choose a profile to configure its warehouse and intervals. **Load warehouses** retrieves the warehouses available to that account. The default warehouse is `OMS-LAZADA-VN-W-1`.
+
+Select any of the five reports using the checkboxes. **Run now** downloads them for the current report profile. Expand **Run across profiles**, check the seller profiles you want, and choose **Run selected profiles** to download the checked reports for every selected account. Each selected profile uses its own session and saved warehouse. Save warehouse changes before running across profiles.
+
+The available reports are Quản lý SKU xử lý (Fulfilment SKU), Manage Platform Product (Online), Manage Multi Stock Allocation, Tồn kho thực tế (Export All), and Báo cáo thời gian lưu kho (Export SKU - Venture). Allocation and real-time inventory use the chosen warehouse. Inventory aging covers the account's venture.
+
+Use **Interval in minutes** to schedule report runs. **Session check interval** defaults to 15 minutes and validates both Lazada reporting backends between runs. Set either interval to 0 to turn it off. Timers operate while AccountDeck is open and unlocked. Expired sessions pause automatic activity until you sign in and run again.
+
+Reports run sequentially and show **Compiling · 62%** when Lazada supplies progress. AccountDeck waits for successful completion, downloads with that profile's cookies, validates the XLSX file signature, and saves using Lazada's original filename. Files follow the workspace's download folder, filename rules, and Save As settings. Duplicate filenames receive a number. Cookies are read from the isolated browser profile, and refreshed cookies return to its browser storage.
+
 ### Synchronizing profile tabs
 
 1. Open the same page in each profile you want to control. The site origin and path must match; query strings can differ.
@@ -82,7 +94,7 @@ Keyboard shortcuts work when workspace controls have focus: Ctrl+T new tab, Ctrl
 
 ## Updating
 
-Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.5.2 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
+Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.6.0 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
 
 ## Build and verify
 

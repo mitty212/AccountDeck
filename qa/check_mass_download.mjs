@@ -239,7 +239,7 @@ try {
   child.stderr?.on('data', data => messages.push(String(data)));
   child.on('exit', (code, signal) => console.log('QA process exited', code, signal, messages.join('')));
   shell = await connect(base, tab => tab.title === 'AccountDeck');
-  await wait(shell, 'state.version==="0.5.2" && typeof window.updateMassDownload==="function"');
+  await wait(shell, 'state.version==="0.6.0" && typeof window.updateMassDownload==="function"');
   assert.equal(await shell('document.getElementById("massDownload").classList.contains("hidden")'), true);
   await wait(shell, 'document.querySelector(".deck-logo").naturalWidth > 0');
   const profiles = [];

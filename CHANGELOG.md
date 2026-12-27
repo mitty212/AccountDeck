@@ -1,5 +1,12 @@
 # Changes
 
+## 0.6.0 — 27 December 2026
+
+- Added Lazada BMS to Mass Download with all five report types, warehouse lookup, profile checkboxes, and a shared report selection for selected profiles.
+- Each profile uses its own HttpOnly session cookies. BMS and AIC health checks run before exports, and scheduled session checks refresh browser cookies.
+- Lazada exports run sequentially, display compilation percentages, retain original XLSX filenames, and follow the existing filename rules and Save As preferences.
+- Expired sessions pause their schedules. Failed report jobs leave the remaining reports and profiles available to run.
+
 ## 0.5.2 — 22 December 2026
 
 - Mass Download displays the compile percentage reported by Anchanto.

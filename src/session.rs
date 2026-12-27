@@ -36,17 +36,17 @@ struct CookieSnapshot {
     cookies: Vec<SavedCookie>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct SavedCookie {
-    name: String,
-    value: String,
-    domain: String,
-    path: String,
-    http_only: bool,
-    secure: bool,
-    same_site: i32,
-    expires: f64,
-    session: bool,
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct SavedCookie {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+    pub path: String,
+    pub http_only: bool,
+    pub secure: bool,
+    pub same_site: i32,
+    pub expires: f64,
+    pub session: bool,
 }
 
 fn com_error(operation: &str, error: windows::core::Error) -> String {
@@ -188,14 +188,51 @@ pub fn restore(view: &WebView, path: &Path) -> Result<(), String> {
     for cookie in &snapshot.cookies {
         validate_cookie(cookie)?;
     }
+    // The durable browser database is authoritative for persistent cookies.
+    apply_cookies(
+        view,
+        &snapshot
+            .cookies
+            .into_iter()
+            .filter(|c| c.session)
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// Collect only cookies applicable to the requested API hosts, including HttpOnly cookies.
+pub(crate) fn collect_cookies(
+    view: &WebView,
+    hosts: Vec<String>,
+    done: impl Fn(Result<Vec<SavedCookie>, String>) + 'static,
+) -> Result<(), String> {
     let manager = cookie_manager(view)?;
-    for saved in snapshot.cookies {
-        // WebView2's durable cookie database is authoritative for persistent
-        // cookies. A snapshot can predate a rotation or logout, so restoring a
-        // persistent cookie here would overwrite newer data or resurrect it.
-        if !saved.session {
-            continue;
-        }
+    let handler = GetCookiesCompletedHandler::create(Box::new(move |status, list| {
+        let result = status
+            .map_err(|error| com_error("Collecting report session", error))
+            .and_then(|_| read_cookies(list))
+            .map(|cookies| {
+                cookies
+                    .into_iter()
+                    .filter(|cookie| {
+                        let domain = cookie.domain.trim_start_matches('.');
+                        hosts
+                            .iter()
+                            .any(|host| host == domain || host.ends_with(&format!(".{domain}")))
+                    })
+                    .collect()
+            });
+        done(result);
+        Ok(())
+    }));
+    unsafe { manager.GetCookies(PCWSTR::null(), &handler) }
+        .map_err(|error| com_error("Requesting report session", error))
+}
+
+/// Apply server-refreshed report cookies on the WebView2 UI thread.
+pub(crate) fn apply_cookies(view: &WebView, cookies: &[SavedCookie]) -> Result<(), String> {
+    let manager = cookie_manager(view)?;
+    for saved in cookies {
+        validate_cookie(saved)?;
         unsafe {
             let cookie = manager
                 .CreateCookie(
@@ -215,6 +252,11 @@ pub fn restore(view: &WebView, path: &Path) -> Result<(), String> {
             cookie
                 .SetSameSite(COREWEBVIEW2_COOKIE_SAME_SITE_KIND(saved.same_site))
                 .map_err(|error| com_error("Restoring cookie SameSite", error))?;
+            if !saved.session {
+                cookie
+                    .SetExpires(saved.expires)
+                    .map_err(|error| com_error("Restoring cookie expiration", error))?;
+            }
             manager
                 .AddOrUpdateCookie(&cookie)
                 .map_err(|error| com_error("Applying browser cookie", error))?;

@@ -1,13 +1,16 @@
-# Validation record for 0.5.2
+# Validation record for 0.6.0
 
-Validated on 22 December 2026 on Windows x64 with Microsoft Edge WebView2.
+Validated on 27 December 2026 on Windows x64 with Microsoft Edge WebView2.
 
-The executable is 2,589,184 bytes. Its SHA-256 is `aa92a4d9952988a29cadf9b58ec4f766f45ef3e15a2b3e8e168fad88c7748061`. The PE manifest declares version `0.5.2.0` and execution level `asInvoker`.
+The executable is 2,877,952 bytes. Its SHA-256 is `ff4787634d9061b9c56ba1e4f6fe3d9872280b49f4ea43c00b38c65f94bb61cf`. The PE manifest declares version `0.6.0.0` and execution level `asInvoker`.
 
-- `cargo test --locked` passed all 23 tests, including report storage scoping, download routing, profile and session persistence, and sync input validation.
+- `cargo test --locked` passed all 27 tests. New checks cover warehouse parameter encoding, report configuration, cookie domain/path/expiry boundaries, and server cookie rotation.
 - `cargo build --release --locked` built the Windows x64 executable.
-- `node qa/check_app.mjs` passed all 8 native interface checks against the release executable, covering account management, profile isolation, sleep and resume, workspace locking, and saved settings.
-- `node qa/check_mass_download.mjs` passed all 8 checks against a local OMS fixture. It verified signed-in tab reuse, store selection across searches, compiling progress at 0%, 62%, and 100%, waiting for a completed report and download URL, two isolated profiles, original report filenames, download rules, scheduled runs, and pausing on an authentication failure. It also checked that saved settings contained no session tokens.
-- Live verification in 0.5.1 covered authenticated Anchanto store and warehouse lookups. Report generation and downloads were exercised with the local fixture.
+- `node qa/check_app.mjs` passed all 8 native interface checks against the final release executable.
+- `node qa/check_lazada.mjs` passed all 15 checks against local BMS, AIC, and ICP fixtures. It verified native HttpOnly cookie access, warehouse lookup, all five exact export endpoints and their parameters, profile checkboxes, report subsets, isolated cookie rotation, sequential exports, compiling progress, authenticated XLSX transfers, original filenames, and first-match filename rules. Failures covered a failed task, a JSON response in place of a binary, HTTP 401, an authentication redirect, failed AIC health checks, an HTML sign-in response, and stopping a compiling run. A real one-minute schedule exercised report downloads and session keep-alive. Settings were checked for session values.
+- `node qa/check_mass_download.mjs` passed all 8 Anchanto regression checks, including signed-in tab reuse, store search and selection, compilation percentages, two isolated profiles, original filenames, filename routing, a real one-minute schedule, and pausing after authentication rejection.
+- `cargo build --example persistence_check --locked` and `python qa/check_persistence.py` passed. Cookies, HttpOnly session cookies, localStorage, and IndexedDB survived clean browser shutdown and process restart with profile isolation.
+
+Lazada validation used local fixtures. Live seller sign-in, report permissions, and production exports require testing with the user's signed-in Lazada profiles. Earlier live Anchanto verification in 0.5.1 covered authenticated store and warehouse lookup.
 
 See [known issues](KNOWN_ISSUES.md) for the repeated PDF download failure documented in earlier versions.

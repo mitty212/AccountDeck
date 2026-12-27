@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod browser;
 mod download;
+mod lazada;
+mod lazada_http;
 mod mass;
 mod model;
 mod notification;
@@ -84,6 +86,7 @@ struct App {
     shell: WebView,
     notification: notification::Notification,
     mass: mass::Manager,
+    lazada: lazada::Manager,
     window: Window,
     settings: Settings,
     directory: PathBuf,
@@ -1292,6 +1295,7 @@ fn run() -> Result<(), String> {
         shell,
         notification,
         mass: mass::Manager::default(),
+        lazada: lazada::Manager::default(),
         window,
         settings,
         directory,
