@@ -210,6 +210,7 @@ pub fn create(
     top: f64,
 ) -> Result<Browser, String> {
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+    let recover_legacy_cookies = !directory.join("webview/EBWebView/Default/Network/Cookies").exists();
     let mut context = WebContext::new(Some(directory.join("webview")));
     let blocking = Arc::new(AtomicBool::new(account.blocking));
     let notifications = Arc::new(AtomicBool::new(account.notifications));
@@ -231,7 +232,7 @@ pub fn create(
         top,
     )?;
     let snapshot = directory.join("session.dpapi");
-    if crate::session::restore(&tab.view, &snapshot).is_err() {
+    if crate::session::restore(&tab.view, &snapshot, recover_legacy_cookies).is_err() {
         let _ = std::fs::rename(
             &snapshot,
             directory.join(format!("session-unreadable-{}.dpapi", uuid::Uuid::new_v4())),

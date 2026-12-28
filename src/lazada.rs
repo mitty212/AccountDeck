@@ -25,6 +25,7 @@ pub const REPORTS: &[&str] = &[
     "04_realtime_inventory",
     "05_inventory_aging",
 ];
+const MAX_PROFILES: usize = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -323,12 +324,17 @@ impl App {
                 .map_err(|_| "Invalid Lazada report selection.")?;
             let mut updated = Vec::new();
             for id in ids.iter().filter_map(Value::as_str) {
-                let mut config = self
-                    .settings
-                    .lazada_download
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_default();
+                let mut config: Config =
+                    if value["id"].as_str() == Some(id) && !value["config"].is_null() {
+                        serde_json::from_value(value["config"].clone())
+                            .map_err(|_| "Invalid Lazada report settings.")?
+                    } else {
+                        self.settings
+                            .lazada_download
+                            .get(id)
+                            .cloned()
+                            .unwrap_or_default()
+                    };
                 if let Some(reports) = &reports {
                     config.reports = reports.clone();
                 }
@@ -475,7 +481,7 @@ impl App {
         while let Ok(event) = self.lazada.receiver.try_recv() {
             self.lazada_event(event);
         }
-        if self.locked || self.closing.is_some() {
+        if self.locked || self.closing {
             return;
         }
         let now = Instant::now();
@@ -555,14 +561,15 @@ impl App {
             self.lazada_stop(&id, "Lazada Mass Download timed out.");
             changed = true;
         }
-        if self.lazada.jobs.is_empty() {
-            if let Some((id, mode)) = self.lazada.queue.pop_front() {
-                if let Err(error) = self.lazada_start(&id, mode) {
-                    self.lazada.status.entry(id.clone()).or_default().message = error;
-                    self.lazada_reset_timers(&id);
-                }
-                changed = true;
+        while self.lazada.jobs.len() < MAX_PROFILES {
+            let Some((id, mode)) = self.lazada.queue.pop_front() else {
+                break;
+            };
+            if let Err(error) = self.lazada_start(&id, mode) {
+                self.lazada.status.entry(id.clone()).or_default().message = error;
+                self.lazada_reset_timers(&id);
             }
+            changed = true;
         }
         if changed {
             self.send_state();
@@ -621,7 +628,7 @@ impl App {
                 let Some(job) = self.lazada.jobs.get(&profile).filter(|job| job.run == run) else {
                     return;
                 };
-                if self.locked || self.closing.is_some() || job.cancelled.load(Ordering::Relaxed) {
+                if self.locked || self.closing || job.cancelled.load(Ordering::Relaxed) {
                     self.lazada_stop(&profile, "Stopped.");
                     self.lazada.jobs.remove(&profile);
                     self.send_state();

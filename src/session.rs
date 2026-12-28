@@ -6,6 +6,7 @@ use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 use webview2_com::{
     GetCookiesCompletedHandler,
@@ -77,7 +78,10 @@ fn cookie_string(
     Ok(text)
 }
 
-fn read_cookies(list: Option<ICoreWebView2CookieList>) -> Result<Vec<SavedCookie>, String> {
+fn read_cookies(
+    list: Option<ICoreWebView2CookieList>,
+    session_only: bool,
+) -> Result<Vec<SavedCookie>, String> {
     let list = list.ok_or_else(|| "Browser returned no cookie collection.".to_string())?;
     let mut count = 0;
     unsafe { list.Count(&mut count) }
@@ -90,6 +94,14 @@ fn read_cookies(list: Option<ICoreWebView2CookieList>) -> Result<Vec<SavedCookie
     for index in 0..count {
         let cookie = unsafe { list.GetValueAtIndex(index) }
             .map_err(|error| com_error("Reading browser cookie", error))?;
+        if session_only {
+            let mut session = BOOL(0);
+            unsafe { cookie.IsSession(&mut session) }
+                .map_err(|error| com_error("Reading cookie flags", error))?;
+            if !session.as_bool() {
+                continue;
+            }
+        }
         let saved = save_cookie(&cookie)?;
         // Allow for JSON string escaping as well as keys and numeric fields.
         estimated_bytes = estimated_bytes.saturating_add(256).saturating_add(
@@ -165,7 +177,7 @@ fn validate_cookie(cookie: &SavedCookie) -> Result<(), String> {
 
 /// Restore before the profile's first navigation. A missing snapshot is normal.
 /// This must be called on the WebView2 UI thread.
-pub fn restore(view: &WebView, path: &Path) -> Result<(), String> {
+pub fn restore(view: &WebView, path: &Path, recover_legacy_cookies: bool) -> Result<(), String> {
     let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -188,13 +200,19 @@ pub fn restore(view: &WebView, path: &Path) -> Result<(), String> {
     for cookie in &snapshot.cookies {
         validate_cookie(cookie)?;
     }
-    // The durable browser database is authoritative for persistent cookies.
+    // Existing browser cookies remain authoritative. Older Windows path handling
+    // could prevent the cookie database from being created, so recover its backup
+    // on that first upgrade when the caller found no existing database.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
     apply_cookies(
         view,
         &snapshot
             .cookies
             .into_iter()
-            .filter(|c| c.session)
+            .filter(|c| c.session || (recover_legacy_cookies && c.expires > now))
             .collect::<Vec<_>>(),
     )
 }
@@ -209,7 +227,7 @@ pub(crate) fn collect_cookies(
     let handler = GetCookiesCompletedHandler::create(Box::new(move |status, list| {
         let result = status
             .map_err(|error| com_error("Collecting report session", error))
-            .and_then(|_| read_cookies(list))
+            .and_then(|_| read_cookies(list, false))
             .map(|cookies| {
                 cookies
                     .into_iter()
@@ -268,42 +286,75 @@ pub(crate) fn apply_cookies(view: &WebView, cookies: &[SavedCookie]) -> Result<(
 /// Begin a snapshot on the WebView2 UI thread. Keep the view alive and pump its
 /// event loop until `done` runs. Submission errors are returned synchronously;
 /// after successful submission `done` receives the eventual result exactly once.
+/// The durable write and completion callback run on a worker thread.
 pub fn snapshot(
     view: &WebView,
     path: PathBuf,
-    done: impl Fn(Result<(), String>) + 'static,
+    done: impl Fn(Result<(), String>) + Send + Sync + 'static,
 ) -> Result<(), String> {
     let manager = cookie_manager(view)?;
+    let done = Arc::new(done);
     let handler = GetCookiesCompletedHandler::create(Box::new(move |status, list| {
-        let result = (|| {
-            status.map_err(|error| com_error("Collecting browser cookies", error))?;
-            let cookies = read_cookies(list)?;
-            let mut plaintext = serde_json::to_vec(&CookieSnapshot {
-                version: 1,
-                cookies,
-            })
-            .map_err(|_| "Cannot encode browser session.".to_string())?;
-            if plaintext.len() > MAX_BYTES {
-                plaintext.fill(0);
-                return Err("Browser cookie snapshot exceeds 16 MB.".into());
+        let cookies = status
+            .map_err(|error| com_error("Collecting browser cookies", error))
+            .and_then(|_| read_cookies(list, true));
+        match cookies {
+            Ok(cookies) => {
+                let worker_done = done.clone();
+                let path = path.clone();
+                if std::thread::Builder::new()
+                    .name("accountdeck-session".into())
+                    .spawn(move || {
+                        worker_done(save_snapshot(&path, cookies));
+                    })
+                    .is_err()
+                {
+                    done(Err("Could not start browser session saving.".into()));
+                }
             }
-            let encrypted = protect(&plaintext);
-            plaintext.fill(0);
-            let encrypted = encrypted?;
-            let mut bytes = Vec::with_capacity(MAGIC.len() + encrypted.len());
-            bytes.extend_from_slice(MAGIC);
-            bytes.extend_from_slice(&encrypted);
-            if bytes.len() > MAX_BYTES {
-                return Err("Encrypted browser session exceeds 16 MB.".into());
-            }
-            write_atomic(&path, &bytes)
-        })();
-        done(result);
+            Err(error) => done(Err(error)),
+        }
         Ok(())
     }));
     // A null URI selects cookies from every origin in this profile.
     unsafe { manager.GetCookies(PCWSTR::null(), &handler) }
         .map_err(|error| com_error("Requesting browser cookie snapshot", error))
+}
+
+fn save_snapshot(path: &Path, cookies: Vec<SavedCookie>) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if std::env::var("ACCOUNTDECK_QA_CDP_BASE")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .is_some_and(|port| (10000..=40000).contains(&port))
+    {
+        if let Some(delay) = std::env::var("ACCOUNTDECK_QA_SNAPSHOT_DELAY_MS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|delay| *delay <= 30000)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+    }
+    let mut plaintext = serde_json::to_vec(&CookieSnapshot {
+        version: 1,
+        cookies,
+    })
+    .map_err(|_| "Cannot encode browser session.".to_string())?;
+    if plaintext.len() > MAX_BYTES {
+        plaintext.fill(0);
+        return Err("Browser cookie snapshot exceeds 16 MB.".into());
+    }
+    let encrypted = protect(&plaintext);
+    plaintext.fill(0);
+    let encrypted = encrypted?;
+    let mut bytes = Vec::with_capacity(MAGIC.len() + encrypted.len());
+    bytes.extend_from_slice(MAGIC);
+    bytes.extend_from_slice(&encrypted);
+    if bytes.len() > MAX_BYTES {
+        return Err("Encrypted browser session exceeds 16 MB.".into());
+    }
+    write_atomic(path, &bytes)
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {

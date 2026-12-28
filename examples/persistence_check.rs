@@ -93,7 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .build_as_child(&window)?;
             // The first network navigation occurs only after cookie restoration.
-            session::restore(&view, &profile_directory.join("session.bin"))?;
+            session::restore(&view, &profile_directory.join("session.bin"), false)?;
             let mut url = origin.join(if phase == "seed" { "seed" } else { "verify" })?;
             url.query_pairs_mut().append_pair("profile", &profile);
             view.load_url(url.as_str())?;

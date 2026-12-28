@@ -46,9 +46,9 @@ Download completion/interruption notifications now use a native view above the w
 
 ### Mass Download for Anchanto OMS
 
-Add an **Anchanto OMS** profile and sign in on the website. Open **Mass Download** in the sidebar. Keep the signed-in OMS tab open so the report runner can use its current session. Select a profile, load its stores and warehouses, choose reports, and select **Run now**. The first integration supports the L’Oréal Vietnam tenant at `lorealoms.anchanto.com` and covers New Orders, Unsynced Orders, Incoming Stocks, and WSL. Incoming Stocks checks In-Process and In-Transit separately and skips empty results. WSL can take several minutes to compile. Each report shows its percentage when Anchanto provides one. Use **Search stores** to filter the store checklist by name or ID. Checked stores stay selected as you search.
+Add an **Anchanto OMS** profile and sign in on the website. Open **Mass Download** in the sidebar. Keep the signed-in OMS tab open so the report runner can use its current session. Select a profile, load its stores and warehouses, choose reports, and select **Run this profile**. The first integration supports the L’Oréal Vietnam tenant at `lorealoms.anchanto.com` and covers New Orders, Unsynced Orders, Incoming Stocks, and WSL. Incoming Stocks checks In-Process and In-Transit separately and skips empty results. WSL can take several minutes to compile. Each report shows its percentage when Anchanto provides one. Use **Search stores** to filter the store checklist by name or ID. Checked stores stay selected as you search.
 
-Set an **Interval in minutes** and **Save settings** to schedule that profile. Use 0 to turn scheduling off. The timer runs while AccountDeck is open and unlocked, and starts again when the run finishes. A signed-out or expired session pauses the schedule until you sign in and run again. Use **Run across profiles** to select multiple OMS profiles. Each profile uses its own sign-in and saved settings.
+Set an **Interval in minutes** and **Save settings** to schedule that profile. Use 0 to turn scheduling off. The timer runs while AccountDeck is open and unlocked, and starts again when the run finishes. A signed-out or expired session pauses the schedule until you sign in and run again. Open the **Download profiles** dropdown, tick the OMS profiles you want, then choose **Download selected profiles**. Search, **Select all**, and **Clear** help manage the selection. The checked reports apply to every selected profile, with each profile using its own sign-in and saved filters.
 
 Completed reports keep their Anchanto filenames and Excel extensions. AccountDeck applies the same conditional download rules and Save As behavior used for browser downloads. Anchanto may include unsynced orders from other stores, even when you select specific stores.
 
@@ -56,13 +56,13 @@ Completed reports keep their Anchanto filenames and Excel extensions. AccountDec
 
 Add a **Lazada BMS** profile and sign in to your seller account, then open BMS. Repeat for each seller account using a separate AccountDeck profile. Open **Mass Download**, choose **Lazada BMS** under **Website**, and choose a profile to configure its warehouse and intervals. **Load warehouses** retrieves the warehouses available to that account. The default warehouse is `OMS-LAZADA-VN-W-1`.
 
-Select any of the five reports using the checkboxes. **Run now** downloads them for the current report profile. Expand **Run across profiles**, check the seller profiles you want, and choose **Run selected profiles** to download the checked reports for every selected account. Each selected profile uses its own session and saved warehouse. Save warehouse changes before running across profiles.
+Select any of the five reports using the checkboxes. Open **Download profiles**, tick the seller profiles you want, and choose **Download selected profiles**. Search, **Select all**, and **Clear** are available in the dropdown. Each selected profile uses its own session and saved warehouse. Use **Settings and progress for** to view or configure a profile, and **Run this profile** for an individual run.
 
 The available reports are Quản lý SKU xử lý (Fulfilment SKU), Manage Platform Product (Online), Manage Multi Stock Allocation, Tồn kho thực tế (Export All), and Báo cáo thời gian lưu kho (Export SKU - Venture). Allocation and real-time inventory use the chosen warehouse. Inventory aging covers the account's venture.
 
 Use **Interval in minutes** to schedule report runs. **Session check interval** defaults to 15 minutes and validates both Lazada reporting backends between runs. Set either interval to 0 to turn it off. Timers operate while AccountDeck is open and unlocked. Expired sessions pause automatic activity until you sign in and run again.
 
-Reports run sequentially and show **Compiling · 62%** when Lazada supplies progress. AccountDeck waits for successful completion, downloads with that profile's cookies, validates the XLSX file signature, and saves using Lazada's original filename. Files follow the workspace's download folder, filename rules, and Save As settings. Duplicate filenames receive a number. Cookies are read from the isolated browser profile, and refreshed cookies return to its browser storage.
+Up to three profiles download concurrently, with additional selected profiles queued. Reports within each profile run sequentially and show **Compiling · 62%** when Lazada supplies progress. AccountDeck waits for successful completion, downloads with that profile's cookies, validates the XLSX file signature, and saves using Lazada's original filename. Files follow the workspace's download folder, filename rules, and Save As settings. Duplicate filenames receive a number. Cookies are read from the isolated browser profile, and refreshed cookies return to its browser storage.
 
 ### Synchronizing profile tabs
 
@@ -78,7 +78,7 @@ Clicks and Enter may submit forms in every selected tab. Password fields are exc
 
 ### Persistent sessions
 
-Cookies, local storage, IndexedDB, cache, and browser-managed saved passwords belong to each profile and persist across normal app exits and Windows restarts. Session-only cookies are additionally saved in an encrypted snapshot every 30 seconds and on normal close, then restored before the next navigation. Snapshots use Windows DPAPI under the current Windows user; do not expect copying the data folder to another Windows user or computer to transfer working logins. Do not delete or rename the data folder if you want to keep sessions.
+Cookies, local storage, IndexedDB, cache, and browser-managed saved passwords belong to each profile and persist across normal app exits and Windows restarts. Session-only cookies are additionally saved in an encrypted snapshot every 30 seconds and on normal close, then restored before the next navigation. Encryption and snapshot writes run in the background. On closing, the title bar shows remaining saves, and AccountDeck exits when they finish. Snapshots use Windows DPAPI under the current Windows user; do not expect copying the data folder to another Windows user or computer to transfer working logins. Do not delete or rename the data folder if you want to keep sessions.
 
 Websites control their own session expiry, sign-outs, two-factor authentication, and embedded-browser login restrictions. AccountDeck cannot prevent a site from requiring authentication again. The workspace interface does not store website passwords. Opted-in password synchronization holds action values in memory only. A sudden power loss or forced process kill can lose changes since the latest snapshot. This app does not automatically launch at Windows sign-in; open it again to resume.
 
@@ -94,7 +94,7 @@ Keyboard shortcuts work when workspace controls have focus: Ctrl+T new tab, Ctrl
 
 ## Updating
 
-Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.6.0 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
+Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.6.1 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
 
 ## Build and verify
 

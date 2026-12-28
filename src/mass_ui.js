@@ -16,6 +16,8 @@
   };
   const launch = $('massDownload');
   let panel = null;
+  const profileSelections = new Map();
+  const searchable = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
   function profiles() {
     return state.mass?.profiles || [];
@@ -49,7 +51,6 @@
     let known = null;
     let stores = [];
 
-    const searchable = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     function updateCount() {
       count.textContent = selected.size + ' selected';
     }
@@ -92,6 +93,69 @@
     };
   }
 
+  function profilePicker(accounts, provider, initial, onchange) {
+    if (!profileSelections.has(provider)) profileSelections.set(provider, new Set([initial]));
+    const selected = profileSelections.get(provider);
+    const group = el('details', 'mass-targets mass-profile-picker');
+    group.id = 'massProfilePicker';
+    const summary = el('summary');
+    const content = el('div', 'mass-profile-content');
+    const search = field('Search profiles', '', false, 'search');
+    search.input.id = 'massProfileSearch';
+    search.input.autocomplete = 'off';
+    const list = el('div', 'mass-profile-list');
+    const actions = el('div', 'mass-actions');
+    let current = accounts;
+    let signature = '';
+
+    function update() {
+      const chosen = current.filter(account => selected.has(account.id));
+      summary.textContent = chosen.length ? chosen.length + (chosen.length === 1 ? ' profile selected' : ' profiles selected') : 'Choose download profiles';
+      onchange();
+    }
+
+    function matches() {
+      const query = searchable(search.input.value.trim());
+      return current.filter(account => searchable(account.name).includes(query));
+    }
+
+    function render() {
+      list.replaceChildren(...matches().map(account => {
+        const status = account.sleeping ? 'Asleep' : account.running ? 'Running' : account.queued ? 'Queued' : '';
+        const choice = check(account.name, status, selected.has(account.id));
+        choice.input.value = account.id;
+        choice.input.dataset.profile = account.id;
+        choice.input.disabled = account.sleeping;
+        choice.input.onchange = () => {
+          if (choice.input.checked) selected.add(account.id);
+          else selected.delete(account.id);
+          update();
+        };
+        return choice.wrap;
+      }));
+      if (!list.childElementCount) list.append(el('p', 'small muted', 'No matching profiles.'));
+      update();
+    }
+
+    actions.append(button('Select all', 'secondary', () => {
+      for (const account of matches()) if (!account.sleeping) selected.add(account.id);
+      render();
+    }), button('Clear', 'secondary', () => { selected.clear(); render(); }));
+    search.input.oninput = render;
+    content.append(search.wrap, actions, list);
+    group.append(summary, content);
+    return {
+      group,
+      selected: () => current.filter(account => selected.has(account.id) && !account.sleeping && !account.running && !account.queued).map(account => account.id),
+      refresh(all) {
+        current = all;
+        for (const id of selected) if (!all.some(account => account.id === id)) selected.delete(id);
+        const next = JSON.stringify(all.map(account => [account.id, account.name, account.running, account.queued, account.sleeping]));
+        if (signature !== next) { signature = next; render(); }
+      },
+    };
+  }
+
   function showPanel() {
     const available = profiles();
     if (!available.length) return;
@@ -113,7 +177,14 @@
     site.value = first.provider;
     siteLabel.append(site);
     modal.append(siteLabel);
-    const profile = field('Report profile', '', true);
+    let runSelected;
+    const targets = profilePicker(accounts, first.provider, first.id, () => {
+      if (runSelected) runSelected.disabled = !targets.selected().length;
+    });
+    const targetLabel = el('div', 'field', 'Download profiles');
+    targetLabel.append(targets.group);
+    modal.append(targetLabel);
+    const profile = field('Settings and progress for', '', true);
     profile.input.remove();
     const picker = el('select');
     picker.id = 'massProfile';
@@ -200,35 +271,31 @@
       interval_minutes: Number(interval.input.value),
       reports: reportSelection(),
     });
+    function valid() {
+      return interval.input.reportValidity() && (lazada ? keepalive.input.reportValidity() : days.input.reportValidity());
+    }
     function command(op) {
-      if (!interval.input.reportValidity() || (lazada ? !keepalive.input.reportValidity() : !days.input.reportValidity())) return;
+      if (!valid()) return;
       if (!reportSelection().length) { showError('Select at least one report.'); return; }
       send({ op, id: first.id, provider: first.provider, config: config() });
     }
     const controls = el('div', 'mass-actions');
     const save = button('Save settings', 'secondary', () => command('mass_save'));
-    const run = button('Run now', 'primary', () => command('mass_run'));
+    const run = button('Run this profile', 'secondary', () => command('mass_run'));
     run.id = 'massRun';
     const stop = button('Stop current run', 'secondary', () => send({ op: 'mass_stop', id: first.id, provider: first.provider }));
     stop.id = 'massStop';
-    controls.append(save, run, stop);
-    modal.append(controls);
-
-    const group = el('details', 'mass-targets');
-    group.append(el('summary', '', 'Run across profiles'));
-    group.append(el('p', 'small muted', lazada
-      ? 'Download the checked reports for every selected profile. Each uses its own sign-in and saved warehouse. Save warehouse changes before running across profiles.'
-      : 'Each selected profile uses its saved report settings and its own sign-in.'));
-    const selection = el('div');
-    const runSelected = button('Run selected profiles', 'secondary', () => {
-      const ids = [...selection.querySelectorAll('input:checked:not(:disabled)')].map(input => input.value);
+    runSelected = button('Download selected profiles', 'primary', () => {
+      const ids = targets.selected();
       if (!ids.length) { showError('Select at least one profile.'); return; }
       if (!reportSelection().length) { showError('Select at least one report.'); return; }
-      send({ op: 'mass_run_selected', ids, provider: first.provider, ...(lazada ? { reports: reportSelection() } : {}) });
+      if (ids.includes(first.id) && !valid()) return;
+      send({ op: 'mass_run_selected', ids, provider: first.provider, reports: reportSelection(),
+        ...(ids.includes(first.id) ? { id: first.id, config: config() } : {}) });
     });
     runSelected.id = 'massRunSelected';
-    group.append(selection, runSelected);
-    modal.append(group);
+    controls.append(runSelected, run, save, stop);
+    modal.append(controls, el('p', 'small muted', 'Up to three profiles run concurrently using their own sign-ins and saved filters. The checked reports apply to all selected profiles.'));
 
     let knownWarehouses = null;
     function refreshWarehouses(options) {
@@ -278,13 +345,8 @@
         lookup.disabled = busy || account.sleeping;
         save.disabled = busy;
         stop.classList.toggle('hidden', !busy);
-        const checked = new Set([...selection.querySelectorAll('input:checked')].map(input => input.value));
-        selection.replaceChildren(...all.map(item => {
-          const option = check(item.name, '', checked.has(item.id));
-          option.input.value = item.id;
-          option.input.disabled = item.running || item.queued || item.sleeping;
-          return option.wrap;
-        }));
+        targets.refresh(all);
+        runSelected.disabled = !targets.selected().length;
       }
     };
     picker.onchange = () => {

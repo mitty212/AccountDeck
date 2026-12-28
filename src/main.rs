@@ -21,6 +21,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
+        mpsc,
     },
     time::{Duration, Instant},
 };
@@ -28,11 +29,15 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    platform::windows::WindowExtWindows,
     window::{Window, WindowBuilder},
 };
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::{
-    Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
+    Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, WM_PAINT},
+    },
     core::{HSTRING, w},
 };
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
@@ -70,10 +75,6 @@ enum AppEvent {
         url: String,
         title: Option<String>,
     },
-    SnapshotDone {
-        id: String,
-        result: Result<(), String>,
-    },
     Popup {
         id: String,
         args: ICoreWebView2NewWindowRequestedEventArgs,
@@ -99,7 +100,9 @@ struct App {
     sync_feedback: HashMap<String, Value>,
     sync_dirty: bool,
     snapshotting: snapshot_queue::SnapshotQueue,
-    closing: Option<Instant>,
+    snapshot_sender: mpsc::Sender<(String, Result<(), String>)>,
+    snapshot_receiver: mpsc::Receiver<(String, Result<(), String>)>,
+    closing: bool,
     sleeping: HashSet<String>,
     last_snapshot: Instant,
     last_unlock: Option<Instant>,
@@ -180,7 +183,7 @@ impl App {
             })
             .unwrap_or_default();
         let candidates=self.browsers.iter().flat_map(|(id,b)|b.tabs.iter().map(move|t|json!({"id":t.id,"profile":id,"name":self.settings.accounts.iter().find(|a|&a.id==id).map(|a|&a.name),"title":t.title,"url":t.url}))).collect::<Vec<_>>();
-        let state = json!({"accounts":self.settings.accounts,"active":self.settings.active,"theme":self.settings.theme,"locked":self.locked,"has_password":self.settings.password_hash.is_some(),"version":env!("CARGO_PKG_VERSION"),"data_path":self.directory,"loaded":self.browsers.keys().collect::<Vec<_>>(),"current_url":tab.map(|t|&t.url),"current_title":tab.map(|t|&t.title),"tabs":tabs,"active_tab":browser.map(|b|&b.active_tab),"sync":self.sync_selection,"sync_candidates":candidates,"sync_ready":self.sync_ready,"sync_feedback":self.sync_feedback,"sidebar_collapsed":self.settings.sidebar_collapsed,"top_compact":self.settings.top_compact,"custom_services":self.settings.custom_services,"download_items":self.download_items,"mass":self.mass_state(),"downloads":{"directory":self.settings.downloads.directory.clone().unwrap_or_else(download::default_directory),"ask_where_to_save":self.settings.downloads.ask_where_to_save,"conditional_enabled":self.settings.downloads.conditional_enabled,"rules":self.settings.downloads.rules}});
+        let state = json!({"accounts":self.settings.accounts,"active":self.settings.active,"theme":self.settings.theme,"locked":self.locked,"closing":self.closing,"has_password":self.settings.password_hash.is_some(),"version":env!("CARGO_PKG_VERSION"),"data_path":self.directory,"loaded":self.browsers.keys().collect::<Vec<_>>(),"current_url":tab.map(|t|&t.url),"current_title":tab.map(|t|&t.title),"tabs":tabs,"active_tab":browser.map(|b|&b.active_tab),"sync":self.sync_selection,"sync_candidates":candidates,"sync_ready":self.sync_ready,"sync_feedback":self.sync_feedback,"sidebar_collapsed":self.settings.sidebar_collapsed,"top_compact":self.settings.top_compact,"custom_services":self.settings.custom_services,"download_items":self.download_items,"mass":self.mass_state(),"downloads":{"directory":self.settings.downloads.directory.clone().unwrap_or_else(download::default_directory),"ask_where_to_save":self.settings.downloads.ask_where_to_save,"conditional_enabled":self.settings.downloads.conditional_enabled,"rules":self.settings.downloads.rules}});
         let _ = self
             .shell
             .evaluate_script(&format!("window.receiveState({state})"));
@@ -227,7 +230,7 @@ impl App {
                     &t.view,
                     !self.locked
                         && !self.overlay
-                        && self.closing.is_none()
+                        && !self.closing
                         && self.sync_selection.source.as_ref() == Some(&t.id),
                     self.sync_selection.include_passwords,
                 );
@@ -277,7 +280,7 @@ impl App {
     fn sync_input(&mut self, id: &str, origin: &str, body: &str) {
         if self.locked
             || self.overlay
-            || self.closing.is_some()
+            || self.closing
             || body.len() > 90000
             || self.sync_selection.source.as_deref() != Some(id)
         {
@@ -393,7 +396,7 @@ impl App {
         deferral: ICoreWebView2Deferral,
     ) -> Result<(), String> {
         let result = (|| {
-            if self.locked || self.closing.is_some() {
+            if self.locked || self.closing {
                 unsafe {
                     args.SetCancel(true).map_err(|e| e.to_string())?;
                 }
@@ -519,7 +522,8 @@ impl App {
             return Ok(());
         }
         if let Some(b) = self.browsers.get(id) {
-            let p = self.proxy.clone();
+            let sender = self.snapshot_sender.clone();
+            let window_handle = self.window.hwnd();
             let cookie_id = id.to_string();
             let result = session::snapshot(
                 &b.active().view,
@@ -528,10 +532,10 @@ impl App {
                     .join(id)
                     .join("session.dpapi"),
                 move |result| {
-                    let _ = p.send_event(AppEvent::SnapshotDone {
-                        id: cookie_id.clone(),
-                        result,
-                    });
+                    if sender.send((cookie_id.clone(), result)).is_ok() {
+                        // Wake the owning UI thread without moving WebView2 COM objects to a worker.
+                        let _ = unsafe { PostMessageW(Some(HWND(window_handle as *mut _)), WM_PAINT, WPARAM(0), LPARAM(0)) };
+                    }
                 },
             );
             if result.is_err() {
@@ -545,8 +549,9 @@ impl App {
     }
     fn snapshot_all(&mut self) {
         for id in self.browsers.keys().cloned().collect::<Vec<_>>() {
-            if let Err(e) = self.snapshot(&id, self.closing.is_some()) {
-                self.closing = None;
+            if let Err(e) = self.snapshot(&id, self.closing) {
+                self.closing = false;
+                self.window.set_title("AccountDeck");
                 self.error(&e);
             }
         }
@@ -555,7 +560,8 @@ impl App {
     fn finish_snapshot(&mut self, id: String, result: Result<(), String>) {
         let again = self.snapshotting.completed(&id);
         if let Err(e) = result {
-            self.closing = None;
+            self.closing = false;
+            self.window.set_title("AccountDeck");
             if self.sleeping.remove(&id) && self.settings.active.is_none() {
                 self.settings.active = Some(id);
             }
@@ -577,6 +583,23 @@ impl App {
             self.browsers.remove(&id);
             self.send_state();
         }
+        self.update_close_title();
+    }
+    fn update_close_title(&self) {
+        if self.closing {
+            self.window.set_title(&format!("AccountDeck · Saving sessions · {} remaining", self.snapshotting.len()));
+        }
+    }
+    fn begin_close(&mut self) -> Result<(), String> {
+        if self.closing { return Ok(()); }
+        self.save()?;
+        self.stop_sync();
+        self.mass_stop_all();
+        self.closing = true;
+        self.snapshot_all();
+        self.update_close_title();
+        self.send_state();
+        Ok(())
     }
     fn lock(&mut self) -> Result<(), String> {
         if self.settings.password_hash.is_none() {
@@ -597,7 +620,7 @@ impl App {
         let v: Value = serde_json::from_str(body).map_err(|_| "Invalid command.")?;
         let op = v["op"].as_str().ok_or("Missing command.")?;
         let s = |key: &str| v[key].as_str().unwrap_or("");
-        if self.closing.is_some() {
+        if self.closing {
             return Ok(());
         }
         if self.locked && !matches!(op, "ready" | "unlock") {
@@ -605,10 +628,7 @@ impl App {
         }
         match op {
             "quit" => {
-                self.stop_sync();
-                self.mass_stop_all();
-                self.closing = Some(Instant::now());
-                self.snapshot_all();
+                self.begin_close()?;
             }
             "ready" => {
                 self.send_state();
@@ -1081,7 +1101,7 @@ impl App {
         environment: ICoreWebView2Environment,
     ) -> Result<(), String> {
         let result = (|| {
-            if self.locked || self.closing.is_some() {
+            if self.locked || self.closing {
                 return Ok(());
             }
             let syncing = self.sync_selection.source.is_some();
@@ -1215,7 +1235,7 @@ fn run() -> Result<(), String> {
             })
     });
     fs::create_dir_all(&directory).map_err(|e|format!("Cannot create the data folder: {e}. Put AccountDeck in a writable folder or use --data-dir."))?;
-    let directory = fs::canonicalize(directory).map_err(|e| e.to_string())?;
+    let directory = dunce::canonicalize(directory).map_err(|e| e.to_string())?;
     let instance = OpenOptions::new()
         .create(true)
         .write(true)
@@ -1290,6 +1310,7 @@ fn run() -> Result<(), String> {
         .map_err(|e| format!("Cannot start WebView2: {e}"))?;
     let notification = notification::Notification::new(&window, &shell, proxy.clone())?;
     let locked = settings.password_hash.is_some();
+    let (snapshot_sender, snapshot_receiver) = mpsc::channel();
     let mut app = App {
         browsers: HashMap::new(),
         shell,
@@ -1308,7 +1329,9 @@ fn run() -> Result<(), String> {
         sync_feedback: HashMap::new(),
         sync_dirty: false,
         snapshotting: snapshot_queue::SnapshotQueue::default(),
-        closing: None,
+        snapshot_sender,
+        snapshot_receiver,
+        closing: false,
         sleeping: HashSet::new(),
         last_snapshot: Instant::now(),
         last_unlock: None,
@@ -1334,13 +1357,7 @@ fn run() -> Result<(), String> {
                 ..
             } => {
                 if window_id == app.window.id() {
-                    if app.closing.is_none() {
-                        app.stop_sync();
-                        app.mass_stop_all();
-                        app.closing = Some(Instant::now());
-                        app.snapshot_all();
-                        let _ = app.save();
-                    }
+                    if let Err(error) = app.begin_close() { app.error(&error); }
                 }
             }
             Event::WindowEvent {
@@ -1386,9 +1403,6 @@ fn run() -> Result<(), String> {
                 app.notification.hide();
                 if action=="downloads" && !app.locked {app.overlay=true;app.sync_epoch.fetch_add(1,Ordering::Relaxed);app.visibility();app.refresh_sync();let _=app.shell.evaluate_script("downloadsModal()");}
             },
-            Event::UserEvent(AppEvent::SnapshotDone { id, result }) => {
-                app.finish_snapshot(id,result);
-            }
             Event::UserEvent(AppEvent::Popup {
                 id,
                 args,
@@ -1401,18 +1415,18 @@ fn run() -> Result<(), String> {
             }
             _ => {}
         }
+        while let Ok((id, result)) = app.snapshot_receiver.try_recv() {
+            app.finish_snapshot(id, result);
+        }
         app.mass_tick();
         app.notification.tick(&app.window,app.locked||app.overlay);
         if (app.download_dirty||app.sync_dirty)&&app.last_download_ui.elapsed()>=Duration::from_millis(150){
             app.send_state();app.download_dirty=false;app.sync_dirty=false;app.last_download_ui=Instant::now();
         }
-        if let Some(start) = app.closing {
+        if app.closing {
             if app.snapshotting.is_empty() {
                 app.browsers.clear();
                 *control = ControlFlow::Exit;
-            } else if start.elapsed() > Duration::from_secs(10) {
-                app.closing = None;
-                app.error("Browser session saving is taking too long. The workspace stays open to protect your logins. Try closing it again in a moment.");
             }
         } else if app.last_snapshot.elapsed() > Duration::from_secs(30) {
             app.snapshot_all();

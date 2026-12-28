@@ -1,11 +1,12 @@
 [package]
 name = "accountdeck"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 description = "Portable, isolated multi-account browser for Windows"
 license = "MIT"
 
 [dependencies]
+dunce = "1"
 cookie = "0.18"
 wry = { version = "=0.57.3", features = ["devtools"] }
 tao = "0.37"

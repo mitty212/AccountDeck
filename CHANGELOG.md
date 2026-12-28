@@ -1,5 +1,12 @@
 # Changes
 
+## 0.6.1 — 28 December 2026
+
+- Added a searchable Download profiles dropdown with checkboxes, Select all, and Clear. The selected reports apply to the checked profiles.
+- Up to three Lazada profiles run concurrently, with reports within each profile processed sequentially.
+- Session encryption and file writes run in the background. Closing finishes automatically after the final saves, with remaining saves shown in the title bar.
+- Corrected Windows data paths so WebView2 can persist cookies. Older cookie backups are recovered when the browser cookie database is missing.
+
 ## 0.6.0 — 27 December 2026
 
 - Added Lazada BMS to Mass Download with all five report types, warehouse lookup, profile checkboxes, and a shared report selection for selected profiles.

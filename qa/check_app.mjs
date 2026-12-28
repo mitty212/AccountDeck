@@ -1,5 +1,6 @@
 // Developer-owned release-binary integration check. Uses an isolated test workspace.
 import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {createServer as tcpServer} from 'node:net';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
@@ -22,7 +23,7 @@ try{
  const call=(method,params={})=>new Promise((r,j)=>{const id=++seq;pending.set(id,{r,j});ws.send(JSON.stringify({id,method,params}));setTimeout(()=>{if(pending.delete(id))j(Error('Debugger command timeout: '+method));},10000).unref();});
  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
  const wait=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await delay(100);}throw Error('State condition timed out: '+expression);};
- await wait('typeof window.receiveState === "function" && state.version === "0.6.0"');
+ await wait('typeof window.receiveState === "function" && state.version === "0.6.1"');
  await call('Page.enable');
  let shot=await call('Page.captureScreenshot',{format:'png'});await writeFile(path.join(output,'native-empty.png'),Buffer.from(shot.data,'base64'));
  await evaluate('document.getElementById("addAccount").click()');
@@ -42,5 +43,12 @@ try{
  await wait('!document.getElementById("modalBackdrop").classList.contains("hidden")');
  shot=await call('Page.captureScreenshot',{format:'png'});await writeFile(path.join(output,'native-settings.png'),Buffer.from(shot.data,'base64'));
  const config=JSON.parse(await readFile(path.join(output,'workspace','accounts.json'),'utf8'));assert.equal(config.accounts.length,2);assert.equal(config.accounts[1].muted,true);assert.equal(config.password_hash,null);
- const result={passed:true,checks:['release-native-shell-loaded','DOM-add-account-through-native-IPC','independent-duplicate-profile','mute-pin-zoom','sleep-and-resume','workspace-lock-and-unlock','settings-modal','atomic-config-persisted'],output};await writeFile(path.join(output,'summary.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
+ const exited = once(child, 'exit');
+ await evaluate('send({op:"quit"})');
+ const [exitCode] = await Promise.race([
+  exited,
+  delay(10000).then(() => { throw Error('Release app did not finish saving and quit'); }),
+ ]);
+ assert.equal(exitCode, 0);
+ const result={passed:true,checks:['release-native-shell-loaded','DOM-add-account-through-native-IPC','independent-duplicate-profile','mute-pin-zoom','sleep-and-resume','workspace-lock-and-unlock','settings-modal','atomic-config-persisted','graceful-release-quit-after-session-save'],output};await writeFile(path.join(output,'summary.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 }finally{ws?.close();child.kill();fixture.close();}

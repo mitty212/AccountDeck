@@ -12,6 +12,9 @@ impl SnapshotQueue {
     pub fn is_empty(&self) -> bool {
         self.pending.is_empty()
     }
+    pub fn len(&self) -> usize {
+        self.pending.len()
+    }
     pub fn request(&mut self, id: &str, final_save: bool) -> bool {
         if !self.pending.insert(id.into()) {
             if final_save {

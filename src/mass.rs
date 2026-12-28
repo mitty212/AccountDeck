@@ -407,6 +407,19 @@ impl App {
             {
                 return Err("Select up to 50 Anchanto profiles.".into());
             }
+            let reports: Option<Vec<String>> = value.get("reports").map(|reports| serde_json::from_value(reports.clone()))
+                .transpose().map_err(|_| "Invalid report selection.")?;
+            let mut updated = Vec::new();
+            for id in &profiles {
+                let mut config: Config = if value["id"].as_str() == Some(*id) && !value["config"].is_null() {
+                    serde_json::from_value(value["config"].clone()).map_err(|_| "Invalid Mass Download settings.")?
+                } else { self.settings.mass_download.get(*id).cloned().unwrap_or_default() };
+                if let Some(reports) = &reports { config.reports = reports.clone(); }
+                config.validate()?;
+                updated.push((id.to_string(), config));
+            }
+            for (id, config) in updated { self.settings.mass_download.insert(id, config); }
+            self.save()?;
             for id in profiles {
                 self.mass_enqueue(id, Mode::Export);
             }
@@ -537,7 +550,7 @@ impl App {
         while let Ok(event) = self.mass.receiver.try_recv() {
             self.mass_event(event);
         }
-        if self.locked || self.closing.is_some() {
+        if self.locked || self.closing {
             return;
         }
         let now = Instant::now();

@@ -32,7 +32,7 @@ const triggers = [
 ];
 const accounts = new Map([1, 2, 3].map(id => [id, {
   id, cookie: `fixture-${id}-0`, rotation: 0, triggers: [], tasks: [], downloads: [],
-  health: { aic: 0, bms: 0 }, mode: '', unauthorized: 0,
+  health: { aic: 0, bms: 0 }, mode: '', unauthorized: 0, active: 0,
 }]));
 const problems = [];
 const servers = [];
@@ -41,7 +41,7 @@ const checks = [];
 let taskId = 100;
 let origin;
 let loginRedirects = 0;
-let activeExports = 0;
+let maxConcurrentProfiles = 0;
 const json = (res, value, status = 200) => {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(value));
@@ -110,7 +110,7 @@ function backend(backendName) {
       }
       const trigger = triggers.indexOf(url.pathname);
       if (trigger >= 0) {
-        assert.equal(activeExports, 0, 'Exports must run sequentially across profiles');
+        assert.equal(account.active, 0, 'Reports in the same profile must run sequentially');
         assert.equal(backendName, trigger < 2 ? 'aic' : 'bms');
         const warehouse = account.id === 2 ? 'TEST WH & 2' : 'OMS-LAZADA-VN-W-1';
         const expected = [
@@ -123,7 +123,8 @@ function backend(backendName) {
         const task = { id: ++taskId, key: keys[trigger], polls: 0, name: names[trigger] + taskId + '-' + account.id + '.xlsx' };
         account.tasks.push(task);
         account.triggers.push(task.key);
-        activeExports++;
+        account.active++;
+        maxConcurrentProfiles = Math.max(maxConcurrentProfiles, [...accounts.values()].filter(account => account.active > 0).length);
         return json(res, { success: true, data: task.id });
       }
       const task = account.tasks.find(task => task.id === Number(p.get('taskId')));
@@ -132,11 +133,11 @@ function backend(backendName) {
       if (url.pathname.endsWith('/getTaskById')) {
         task.polls++;
         if (account.mode === 'task-failure' && task.key === keys[1]) {
-          activeExports--;
+          account.active--;
           return json(res, { success: true, data: { taskId: task.id, status: 'FAILED' } });
         }
         const ready = task.polls >= 4 && account.mode !== 'pending';
-        if (ready) activeExports--;
+        if (ready) account.active--;
         return json(res, { success: true, data: {
           taskId: task.id, status: ready ? 'SUCCESS' : 'PROCESSING',
           progress: [0, '62', 100, 100][Math.min(3, task.polls - 1)],
@@ -233,7 +234,7 @@ try {
   });
   child.stderr.on('data', data => process.stderr.write(data));
   shell = await connect(base, tab => tab.title === 'AccountDeck');
-  await wait('state.version === "0.6.0"');
+  await wait('state.version === "0.6.1"');
   const profiles = [];
   const pages = [];
   for (const id of [1, 2, 3]) {
@@ -274,9 +275,24 @@ try {
     };
     const group = document.querySelector('.mass-targets');
     group.open = true;
-    for (const input of group.querySelectorAll('input')) input.checked = ${JSON.stringify(profiles.slice(0, 2))}.includes(input.value);
+    for (const input of group.querySelectorAll('input[data-profile]')) {
+      input.checked = ${JSON.stringify(profiles.slice(0, 2))}.includes(input.value);
+      input.dispatchEvent(new Event('change'));
+    }
+  })()`);
+  assert.equal(await shell('document.querySelector("#massProfilePicker summary").textContent'), '2 profiles selected');
+  await shell(`(() => {
+    const search = document.getElementById('massProfileSearch');
+    search.value = 'BMS 1'; search.dispatchEvent(new Event('input'));
+  })()`);
+  assert.equal(await shell('document.querySelectorAll("#massProfilePicker input[data-profile]").length'), 1);
+  assert.equal(await shell('document.querySelector("#massProfilePicker summary").textContent'), '2 profiles selected');
+  await shell(`(() => {
+    const search = document.getElementById('massProfileSearch');
+    search.value = ''; search.dispatchEvent(new Event('input'));
     document.getElementById('massRunSelected').click();
   })()`);
+  checks.push('multicheck-profile-dropdown-preserves-selected-profiles-across-searches');
   await wait('state.download_items.filter(item=>item.status==="complete").length===10', 45000);
   await idle();
   assert.deepEqual(accounts.get(1).triggers, keys);
@@ -294,7 +310,8 @@ try {
   checks.push('authenticated-XLSX-binaries-original-filenames-and-first-match-folder-rules');
   assert.equal(loginRedirects, 0);
   for (const id of [1, 2]) assert(accounts.get(id).rotation > 25);
-  checks.push('sequential-exports-and-isolated-cookie-rotation-ignoring-stateless-and-deleted-cookies');
+  assert(maxConcurrentProfiles >= 2, 'Selected profiles must actually compile reports concurrently');
+  checks.push('concurrent-profiles-with-sequential-per-profile-reports-and-isolated-cookie-rotation');
   const labels = await shell('[...window.qaCompileLabels]');
   for (const percent of [0, 62, 100]) assert(labels.includes('Compiling · ' + percent + '%'));
   checks.push('progress-from-zero-through-100-waits-for-SUCCESS-before-download');
@@ -365,7 +382,7 @@ try {
   await send({ op: 'mass_stop', id: profiles[2] });
   await idle();
   assert.equal((await shell('state.download_items.filter(item=>item.status==="complete").length')), 17);
-  activeExports = 0;
+  for (const account of accounts.values()) account.active = 0;
   checks.push('stop-cancels-a-compiling-run-without-downloading');
 
   const persisted = await readFile(path.join(workspace, 'accounts.json'), 'utf8');
