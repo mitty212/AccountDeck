@@ -1,5 +1,11 @@
 # Changes
 
+## 0.6.2 — 29 December 2026
+
+- Added Refresh status beside the Mass Download sign-in status. It verifies the current profile's session and reloads Anchanto store and warehouse names or Lazada BMS warehouse names.
+- The selected BMS warehouse name is displayed beneath its code.
+- Refreshing after signing back in clears expired-session status. Cached names are cleared when authentication expires.
+
 ## 0.6.1 — 28 December 2026
 
 - Added a searchable Download profiles dropdown with checkboxes, Select all, and Clear. The selected reports apply to the checked profiles.

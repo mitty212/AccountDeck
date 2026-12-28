@@ -1,6 +1,6 @@
 [package]
 name = "accountdeck"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 description = "Portable, isolated multi-account browser for Windows"
 license = "MIT"

@@ -384,6 +384,8 @@ impl App {
                     "id": key, "name": account.name, "provider": "anchanto", "config": config,
                     "signed_in": signed_in, "status": self.mass.status.get(key),
                     "running": self.mass.jobs.contains_key(key),
+                    "refreshing": self.mass.jobs.get(key).is_some_and(|job| job.mode == Mode::Lookup)
+                        || self.mass.queue.iter().any(|(id, mode)| id == key && *mode == Mode::Lookup),
                     "queued": self.mass.queue.iter().any(|(id, _)| id == key),
                     "sleeping": self.mass.suspended.contains(key)
                 })
@@ -782,6 +784,7 @@ impl App {
                 if self.mass_tab(&profile).is_none_or(|view| view.id != tab) {
                     return;
                 }
+                let signed_in = signed_in && !self.mass.status.get(&profile).is_some_and(|status| status.paused);
                 let value = (tab, signed_in);
                 if self.mass.ready.get(&profile) == Some(&value) {
                     return;
@@ -963,15 +966,25 @@ impl App {
         }
         let job = self.mass.jobs.remove(profile).unwrap();
         let end = job.end.unwrap();
+        let tab = self.mass_tab(profile).map(|tab| tab.id.clone());
         let status = self.mass.status.entry(profile.into()).or_default();
         status.paused = matches!(end.error.as_deref(), Some("tab_session" | "unauthorized"));
+        if status.paused {
+            status.stores.clear();
+            status.warehouses.clear();
+        }
+        if let Some(tab) = tab {
+            if status.paused || (job.mode == Mode::Lookup && end.error.is_none()) {
+                self.mass.ready.insert(profile.into(), (tab, !status.paused));
+            }
+        }
         status.message = match end.error.as_deref() {
             Some("tab_session") => "The OMS tab has no report sign-in data. Open the signed-in dashboard and try the lookup again.".into(),
             Some("unauthorized") => "Anchanto rejected this profile’s report session. Open the OMS dashboard, refresh it, and try the lookup again.".into(),
             Some("permission") => "Anchanto denied access to the reports.".into(),
             Some("connection") => "Could not reach the Anchanto reports service.".into(),
             Some(_) => "Anchanto returned an unexpected report response.".into(),
-            None if job.mode == Mode::Lookup => "Stores and warehouses loaded.".into(),
+            None if job.mode == Mode::Lookup => "Signed in · Store and warehouse names refreshed.".into(),
             None => format!(
                 "{} saved · {} skipped · {} failed · {} canceled",
                 job.saved,

@@ -137,7 +137,7 @@ async function launch(slow) {
   child.stderr.on('data', data => process.stderr.write(data));
   exited = once(child, 'exit');
   shell = await connect(base, target => target.title === 'AccountDeck');
-  await wait(shell, 'state.version === "0.6.1"');
+  await wait(shell, 'state.version === "0.6.2"');
 }
 
 function closeNativeWindow(pid) {

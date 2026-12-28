@@ -32,7 +32,7 @@ const triggers = [
 ];
 const accounts = new Map([1, 2, 3].map(id => [id, {
   id, cookie: `fixture-${id}-0`, rotation: 0, triggers: [], tasks: [], downloads: [],
-  health: { aic: 0, bms: 0 }, mode: '', unauthorized: 0, active: 0,
+  health: { aic: 0, bms: 0 }, mode: '', unauthorized: 0, active: 0, nameSuffix: '',
 }]));
 const problems = [];
 const servers = [];
@@ -104,8 +104,8 @@ function backend(backendName) {
         assert.equal(backendName, 'icp');
         assert.equal(p.get('type'), '1');
         return json(res, { success: true, data: [
-          { warehouseCode: 'OMS-LAZADA-VN-W-1', warehouseName: 'HCM Warehouse', warehouseAlias: 'HCM Warehouse' },
-          { warehouseCode: 'TEST WH & 2', warehouseName: 'Second warehouse' },
+          { warehouseCode: 'OMS-LAZADA-VN-W-1', warehouseName: 'HCM Warehouse', warehouseAlias: 'HCM Warehouse' + account.nameSuffix },
+          { warehouseCode: 'TEST WH & 2', warehouseName: 'Second warehouse', warehouseAlias: '' },
         ] });
       }
       const trigger = triggers.indexOf(url.pathname);
@@ -234,7 +234,7 @@ try {
   });
   child.stderr.on('data', data => process.stderr.write(data));
   shell = await connect(base, tab => tab.title === 'AccountDeck');
-  await wait('state.version === "0.6.1"');
+  await wait('state.version === "0.6.2"');
   const profiles = [];
   const pages = [];
   for (const id of [1, 2, 3]) {
@@ -253,8 +253,19 @@ try {
   assert.equal(await shell('document.getElementById("massProvider").value'), 'lazada');
   assert.equal(await shell('document.querySelectorAll("[data-report]").length'), 5);
   await shell('document.getElementById("massLookup").click()');
-  await wait('document.querySelectorAll("#massWarehouseOptions option").length===2');
+  await wait('document.querySelectorAll("#massWarehouseOptions option").length===2&&!state.mass.profiles.find(p=>p.name==="BMS 3").running&&!state.mass.profiles.find(p=>p.name==="BMS 3").queued');
   checks.push('dynamic-authenticated-warehouse-lookup');
+  assert.equal(await shell('document.getElementById("massWarehouseName").textContent'), 'HCM Warehouse');
+  const healthBeforeRefresh = { ...accounts.get(3).health };
+  accounts.get(3).nameSuffix = ' refreshed';
+  assert.equal(await shell('document.getElementById("massLookup").click();document.getElementById("massLookup").textContent'), 'Refreshing…');
+  await wait('document.getElementById("massWarehouseName").textContent==="HCM Warehouse refreshed"&&!state.mass.profiles.find(p=>p.name==="BMS 3").running');
+  assert(accounts.get(3).health.aic > healthBeforeRefresh.aic && accounts.get(3).health.bms > healthBeforeRefresh.bms);
+  assert.equal(accounts.get(3).triggers.length, 0);
+  await shell('document.getElementById("massWarehouseCode").value="TEST WH & 2";document.getElementById("massWarehouseCode").dispatchEvent(new Event("input"))');
+  assert.equal(await shell('document.getElementById("massWarehouseName").textContent'), 'Second warehouse');
+  await shell('document.getElementById("massWarehouseCode").value="OMS-LAZADA-VN-W-1";document.getElementById("massWarehouseCode").dispatchEvent(new Event("input"))');
+  checks.push('refresh-status-verifies-both-backends-and-displays-current-warehouse-names-without-exporting');
   await send({ op: 'mass_save', id: profiles[1], config: { warehouse_code: 'TEST WH & 2', keepalive_minutes: 0 } });
   await idle();
   for (const [value, directory] of [['multichannal', allocationFolder], ['export', destination]]) {
@@ -362,6 +373,18 @@ try {
   await wait('state.mass.profiles.find(p=>p.name==="BMS 3").status.paused===true&&!state.mass.profiles.find(p=>p.name==="BMS 3").running');
   checks.push('HTML-login-response-also-pauses-the-session');
   accounts.get(3).mode = '';
+  assert.equal(await shell('state.mass.profiles.find(p=>p.name==="BMS 3").signed_in'), false);
+  assert.equal(await shell('state.mass.profiles.find(p=>p.name==="BMS 3").status.warehouses.length'), 0);
+  accounts.get(3).nameSuffix = ' signed-in';
+  await shell(`(() => {
+    const picker = document.getElementById('massProfile');
+    picker.value = ${JSON.stringify(profiles[2])};
+    picker.dispatchEvent(new Event('change'));
+    document.getElementById('massLookup').click();
+  })()`);
+  await wait('state.mass.profiles.find(p=>p.name==="BMS 3").signed_in===true&&state.mass.profiles.find(p=>p.name==="BMS 3").status.paused===false&&document.getElementById("massWarehouseName").textContent==="HCM Warehouse signed-in"&&!state.mass.profiles.find(p=>p.name==="BMS 3").running');
+  assert.equal(accounts.get(3).triggers.length, 0);
+  checks.push('refresh-status-recovers-sign-in-and-refills-names-after-session-expiry');
 
   const beforeKeepAlive = { ...accounts.get(2).health };
   await send({ op: 'mass_save', id: profiles[1], config: { reports: [keys[0]], warehouse_code: 'TEST WH & 2', interval_minutes: 0, keepalive_minutes: 1 } });

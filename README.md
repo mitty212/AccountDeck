@@ -46,7 +46,7 @@ Download completion/interruption notifications now use a native view above the w
 
 ### Mass Download for Anchanto OMS
 
-Add an **Anchanto OMS** profile and sign in on the website. Open **Mass Download** in the sidebar. Keep the signed-in OMS tab open so the report runner can use its current session. Select a profile, load its stores and warehouses, choose reports, and select **Run this profile**. The first integration supports the L’Oréal Vietnam tenant at `lorealoms.anchanto.com` and covers New Orders, Unsynced Orders, Incoming Stocks, and WSL. Incoming Stocks checks In-Process and In-Transit separately and skips empty results. WSL can take several minutes to compile. Each report shows its percentage when Anchanto provides one. Use **Search stores** to filter the store checklist by name or ID. Checked stores stay selected as you search.
+Add an **Anchanto OMS** profile and sign in on the website. Open **Mass Download** in the sidebar. Keep the signed-in OMS tab open so the report runner can use its current session. Choose a profile under **Settings and progress for**, click **Refresh status** to verify sign-in and reload store and warehouse names, then choose reports and select **Run this profile**. The first integration supports the L’Oréal Vietnam tenant at `lorealoms.anchanto.com` and covers New Orders, Unsynced Orders, Incoming Stocks, and WSL. Incoming Stocks checks In-Process and In-Transit separately and skips empty results. WSL can take several minutes to compile. Each report shows its percentage when Anchanto provides one. Use **Search stores** to filter the store checklist by name or ID. Checked stores stay selected as you search.
 
 Set an **Interval in minutes** and **Save settings** to schedule that profile. Use 0 to turn scheduling off. The timer runs while AccountDeck is open and unlocked, and starts again when the run finishes. A signed-out or expired session pauses the schedule until you sign in and run again. Open the **Download profiles** dropdown, tick the OMS profiles you want, then choose **Download selected profiles**. Search, **Select all**, and **Clear** help manage the selection. The checked reports apply to every selected profile, with each profile using its own sign-in and saved filters.
 
@@ -54,7 +54,7 @@ Completed reports keep their Anchanto filenames and Excel extensions. AccountDec
 
 ### Mass Download for Lazada BMS
 
-Add a **Lazada BMS** profile and sign in to your seller account, then open BMS. Repeat for each seller account using a separate AccountDeck profile. Open **Mass Download**, choose **Lazada BMS** under **Website**, and choose a profile to configure its warehouse and intervals. **Load warehouses** retrieves the warehouses available to that account. The default warehouse is `OMS-LAZADA-VN-W-1`.
+Add a **Lazada BMS** profile and sign in to your seller account, then open BMS. Repeat for each seller account using a separate AccountDeck profile. Open **Mass Download**, choose **Lazada BMS** under **Website**, and choose a profile to configure its warehouse and intervals. **Refresh status** verifies BMS and AIC sign-in and retrieves the warehouses available to that account. The selected warehouse's name appears beneath its code. The default warehouse is `OMS-LAZADA-VN-W-1`. After signing back in to an expired profile, use **Refresh status** to check the renewed session and reload names.
 
 Select any of the five reports using the checkboxes. Open **Download profiles**, tick the seller profiles you want, and choose **Download selected profiles**. Search, **Select all**, and **Clear** are available in the dropdown. Each selected profile uses its own session and saved warehouse. Use **Settings and progress for** to view or configure a profile, and **Run this profile** for an individual run.
 
@@ -94,7 +94,7 @@ Keyboard shortcuts work when workspace controls have focus: Ctrl+T new tab, Ctrl
 
 ## Updating
 
-Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.6.1 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
+Close the existing app, replace the executable, and keep the existing `AccountDeck-data` folder. Version 0.6.2 reads older settings and preserves existing profile storage while adding defaults for the new preferences.
 
 ## Build and verify
 

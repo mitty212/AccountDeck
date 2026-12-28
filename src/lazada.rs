@@ -299,6 +299,8 @@ impl App {
                 "config": self.settings.lazada_download.get(id).cloned().unwrap_or_default(),
                 "signed_in": self.lazada.ready.get(id), "status": self.lazada.status.get(id),
                 "running": self.lazada.jobs.contains_key(id), "queued": self.lazada.queue.iter().any(|(key, _)| key == id),
+                "refreshing": self.lazada.jobs.get(id).is_some_and(|job| job.mode == Mode::Lookup)
+                    || self.lazada.queue.iter().any(|(key, mode)| key == id && *mode == Mode::Lookup),
                 "sleeping": self.lazada.suspended.contains(id),
             })
         }).collect()
@@ -612,6 +614,12 @@ impl App {
     pub fn lazada_event(&mut self, event: Event) {
         match event {
             Event::Probe { profile, signed_in } => {
+                let signed_in = signed_in
+                    && !self
+                        .lazada
+                        .status
+                        .get(&profile)
+                        .is_some_and(|status| status.paused);
                 if !self.browsers.contains_key(&profile)
                     || self.lazada.jobs.contains_key(&profile)
                     || self.lazada.ready.get(&profile) == Some(&signed_in)
@@ -735,13 +743,18 @@ impl App {
                 let job = self.lazada.jobs.remove(&profile).unwrap();
                 let status = self.lazada.status.entry(profile.clone()).or_default();
                 status.paused = result.as_ref().is_err_and(|error| error.expired);
+                if status.paused {
+                    status.warehouses.clear();
+                }
                 if status.paused || result.is_ok() {
                     self.lazada.ready.insert(profile.clone(), !status.paused);
                 }
                 let success = result.as_ref().is_ok_and(|summary| summary.failed == 0);
                 status.message = match result {
                     Err(error) => error.message,
-                    Ok(_) if job.mode == Mode::Lookup => "Lazada warehouses loaded.".into(),
+                    Ok(_) if job.mode == Mode::Lookup => {
+                        "Signed in · BMS and AIC verified · Warehouse names refreshed.".into()
+                    }
                     Ok(_) if job.mode == Mode::KeepAlive => {
                         "Lazada BMS and AIC sessions are active.".into()
                     }
@@ -930,9 +943,11 @@ impl Worker {
                     if code.is_empty() || code.len() > 160 || code.chars().any(char::is_control) {
                         return None;
                     }
-                    let name = row["warehouseAlias"]
-                        .as_str()
-                        .or_else(|| row["warehouseName"].as_str())
+                    let name = ["warehouseAlias", "warehouseName"]
+                        .iter()
+                        .filter_map(|field| row[field].as_str())
+                        .map(str::trim)
+                        .find(|name| !name.is_empty())
                         .unwrap_or(code);
                     Some(Warehouse {
                         code: code.into(),

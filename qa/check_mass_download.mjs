@@ -14,7 +14,7 @@ await mkdir(output, { recursive: true });
 
 const accounts = new Map([1, 2].map(id => [id, {
   id, token: String(id).repeat(32), cookie: 'fixture-' + id + '-0',
-  rotation: 0, unauthorized: false, rows: [], triggers: [], downloads: []
+  rotation: 0, unauthorized: false, rows: [], triggers: [], downloads: [], nameSuffix: ''
 }]));
 const problems = [];
 let rowId = 100;
@@ -85,11 +85,11 @@ const api = createServer((req, res) => {
     if (route === '/seller_marketplaces') {
       assert.equal(p.get('filter[type]'), 'all_stores');
       assert.equal(p.get('include'), 'marketplace');
-      return json(res, good([108, 109, 110].map(id => ({ id: String(id), attributes: { name: 'Store ' + id } }))));
+      return json(res, good([108, 109, 110].map(id => ({ id: String(id), attributes: { name: 'Store ' + id + account.nameSuffix } }))));
     }
     if (route === '/warehouses') {
       assert.equal(p.get('all_warehouses'), 'true');
-      return json(res, good([1, 23].map(id => ({ id: String(id), attributes: { name: 'Warehouse ' + id } }))));
+      return json(res, good([1, 23].map(id => ({ id: String(id), attributes: { name: 'Warehouse ' + id + account.nameSuffix } }))));
     }
     if (route === '/bulk_activities') {
       const queue = p.get('filter[activity_type]');
@@ -239,7 +239,7 @@ try {
   child.stderr?.on('data', data => messages.push(String(data)));
   child.on('exit', (code, signal) => console.log('QA process exited', code, signal, messages.join('')));
   shell = await connect(base, tab => tab.title === 'AccountDeck');
-  await wait(shell, 'state.version==="0.6.1" && typeof window.updateMassDownload==="function"');
+  await wait(shell, 'state.version==="0.6.2" && typeof window.updateMassDownload==="function"');
   assert.equal(await shell('document.getElementById("massDownload").classList.contains("hidden")'), true);
   await wait(shell, 'document.querySelector(".deck-logo").naturalWidth > 0');
   const profiles = [];
@@ -255,9 +255,17 @@ try {
   await shell('document.getElementById("massDownload").click()');
   await wait(shell, 'modalKind==="mass"');
   await shell('document.getElementById("massLookup").click()');
-  await wait(shell, 'state.mass.profiles.some(p=>p.status?.warehouses?.length===2)');
+  await wait(shell, 'state.mass.profiles[1].status?.warehouses?.length===2&&!state.mass.profiles[1].running&&!state.mass.profiles[1].queued');
   assert.equal(await shell('document.querySelector("#mass_warehouses option").textContent'), 'Warehouse 1');
   checks.push('reuse-the-signed-in-tab-including-tab-local-session-storage');
+  assert.equal(await shell('document.getElementById("massLookup").textContent'), 'Refresh status');
+  accounts.get(2).nameSuffix = ' refreshed';
+  assert.equal(await shell('document.getElementById("massLookup").click();document.getElementById("massLookup").textContent'), 'Refreshing…');
+  await wait(shell, 'state.mass.profiles[1].status?.warehouses?.[0]?.name==="Warehouse 1 refreshed"&&!state.mass.profiles[1].running');
+  assert.equal(await shell('document.querySelector("#mass_warehouses option").textContent'), 'Warehouse 1 refreshed');
+  assert.equal(await shell('state.mass.profiles[1].status.stores[0].name'), 'Store 108 refreshed');
+  assert.equal(accounts.get(2).triggers.length, 0);
+  checks.push('refresh-status-rechecks-sign-in-and-reloads-store-and-warehouse-names-without-exporting');
   const searchStores = value => shell(`(() => {
     const search = document.getElementById("massStoreSearch");
     search.value = ${JSON.stringify(value)};
@@ -320,6 +328,15 @@ try {
   await wait(shell, 'state.mass.profiles[1].status.paused===true');
   assert.equal(accounts.get(2).authFailures, 1);
   checks.push('unauthorized-request-stops-and-pauses-without-retry');
+  assert.equal(await shell('state.mass.profiles[1].signed_in'), false);
+  assert.equal(await shell('state.mass.profiles[1].status.stores.length+state.mass.profiles[1].status.warehouses.length'), 0);
+  const beforeRefresh = accounts.get(2).triggers.length;
+  accounts.get(2).unauthorized = false;
+  accounts.get(2).nameSuffix = ' signed-in';
+  await shell('document.getElementById("massLookup").click()');
+  await wait(shell, 'state.mass.profiles[1].signed_in===true&&state.mass.profiles[1].status.paused===false&&state.mass.profiles[1].status.stores[0]?.name==="Store 108 signed-in"&&!state.mass.profiles[1].running');
+  assert.equal(accounts.get(2).triggers.length, beforeRefresh);
+  checks.push('refresh-status-recovers-a-renewed-sign-in-and-clears-expired-session-state');
   const saved = JSON.parse(await readFile(path.join(workspace, 'accounts.json'), 'utf8'));
   assert.deepEqual(saved.mass_download[profiles[0]].reports, ['unsynced']);
   assert(!JSON.stringify(saved).includes(accounts.get(1).token));

@@ -200,7 +200,16 @@
 
     const connection = el('div', 'notice mass-notice');
     connection.setAttribute('role', 'status');
-    modal.append(connection);
+    const lookup = button('Refresh status', 'secondary', () => {
+      lookup.disabled = true;
+      lookup.textContent = 'Refreshing…';
+      send({ op: 'mass_lookup', id: first.id, provider: first.provider });
+    });
+    lookup.id = 'massLookup';
+    lookup.title = lazada ? 'Recheck BMS and AIC sign-in and reload warehouse names' : 'Recheck OMS sign-in and reload store and warehouse names';
+    const statusControls = el('div', 'mass-status-controls');
+    statusControls.append(connection, lookup);
+    modal.append(statusControls);
     const current = el('div');
     current.id = 'massTasks';
     modal.append(current);
@@ -232,13 +241,19 @@
     const warehouseOptions = el('datalist');
     warehouseOptions.id = 'massWarehouseOptions';
     warehouseCode.input.setAttribute('list', warehouseOptions.id);
-    warehouseCode.wrap.append(warehouseOptions);
+    const warehouseName = el('span', 'small muted');
+    warehouseName.id = 'massWarehouseName';
+    warehouseName.setAttribute('role', 'status');
+    warehouseCode.wrap.append(warehouseOptions, warehouseName);
+    let availableWarehouses = [];
+    function updateWarehouseName() {
+      const code = warehouseCode.input.value.trim();
+      warehouseName.textContent = availableWarehouses.find(item => item.code === code)?.name || '';
+    }
+    warehouseCode.input.oninput = updateWarehouseName;
     if (lazada) filters.append(warehouseCode.wrap);
     else filters.append(stores.group, warehouseLabel);
     form.append(filters);
-    const lookup = button(lazada ? 'Load warehouses' : 'Load stores and warehouses', 'secondary', () => send({ op: 'mass_lookup', id: first.id, provider: first.provider }));
-    lookup.id = 'massLookup';
-    form.append(lookup);
 
     const timing = el('div', 'fields');
     const days = field('New Orders · days back', first.config.days_back, false, 'number');
@@ -303,11 +318,14 @@
       if (signature === knownWarehouses) return;
       if (lazada) {
         knownWarehouses = signature;
+        availableWarehouses = options;
         warehouseOptions.replaceChildren(...options.map(item => {
           const option = el('option', '', item.name);
           option.value = item.code;
+          option.label = item.name;
           return option;
         }));
+        updateWarehouseName();
         return;
       }
       const selected = knownWarehouses === null ? first.config.warehouses :
@@ -343,6 +361,7 @@
         refreshWarehouses(account.status?.warehouses || []);
         run.disabled = busy || account.sleeping;
         lookup.disabled = busy || account.sleeping;
+        lookup.textContent = account.refreshing ? 'Refreshing…' : 'Refresh status';
         save.disabled = busy;
         stop.classList.toggle('hidden', !busy);
         targets.refresh(all);
